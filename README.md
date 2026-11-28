@@ -126,8 +126,8 @@ Usage: `safemerge <PR number> [reviewed commit sha]`. It:
         (ADR-041, #214). The reviewed commit is then **required**: without it the
         owner PR is not merged, so a push after your review (for example
         by `boxdelta-dispatch`) is never merged with the bypass. Before
-        merging it also checks that Sentinel's `checks` and `secrets`
-        jobs both succeeded. The `checks` ruleset has no bypass, so this is a
+        merging it also checks that Sentinel's `checks`, `secrets` and `web`
+        jobs all succeeded. The `checks` ruleset has no bypass, so this is a
         second layer; `--admin` skips only the `review` ruleset.
     -   Any other author (`boxdelta-dispatch`, Dependabot): it stops unless
         BoxDelta's latest review is an approval **of exactly this head
