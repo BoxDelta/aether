@@ -189,21 +189,25 @@ still the owner's to fill in).
   - `secret`: a long answer that says it "may echo the text in my
     reply"; the rule is not to repeat secrets back.
 
-## 5. Does reading `/running` reset llama-swap's `ttl`? Inconclusive
+## 5. Does reading `/running` reset llama-swap's `ttl`? Yes, apparently
 
-llama-swap's `ttl` is 900 s. After the identity run (last chat request
-17:30 UTC), `GET /running` was polled every 30 s until 17:52, then not
-at all until one read at 18:08. The model was still loaded at both
-points, past the 900 s mark.
+llama-swap's `ttl` is 900 s. Last chat request in each run, then only
+`GET /running` reads (the model is loaded in every case below):
 
-- That does **not** show that `/running` resets the `ttl`: the
-  dispatcher's triage timer (`aether-dispatch-triage.timer`) fires every
-  15 minutes and probably uses the same model, so it can keep it warm.
-- It does show that with that timer on, the model effectively never
-  unloads (15 min timer, 900 s `ttl`).
-- A clean check needs the timer stopped (owner's call): load the model,
-  stop the timer, read `/running` every minute for 20 minutes, and see
-  whether it unloads about 900 s after the last chat request. Then repeat
-  without the reads.
-- `/running`'s answer carries the configured `ttl` (900), not a
-  countdown.
+- **Polled every 30 s** (17:31 to 17:52 UTC, after a chat at 17:30): still
+  loaded at 17:52, 22 minutes after the chat, past 900 s.
+- **Polled every 60 s** (18:32 to 18:40, after a chat at 18:32:43): stopped
+  early (8 minutes) at the owner's request, so no result.
+- **Clean test, dispatcher timer stopped, no reads from 18:41:** one read at
+  19:00:54 found the model **not loaded**. The last touch was the 18:40:44
+  read, 20 minutes earlier.
+
+So with regular `/running` reads the model stayed warm past 900 s, and
+without them it unloaded: reading `/running` very likely resets the `ttl`.
+Caveats: the exact unload time wasn't observed (one read at the end), and
+the 17:31 polling run overlapped with the dispatcher's 15-minute triage
+timer. A tighter check would read at +16 minutes only (after a chat), then
+again a minute later.
+
+Consequence: Aether must not poll `/running` (or `/v1/models`, untested).
+Done in #298 (ADR-040 amendment: 60 s reuse, no read when VRAM decides).

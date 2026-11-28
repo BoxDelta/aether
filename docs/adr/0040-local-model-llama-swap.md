@@ -161,6 +161,14 @@ Recorded here; the Decision above is otherwise unchanged.
     (#277). **Cold:** free VRAM must cover the model
     (`LLAMA_SWAP_MODEL_VRAM_MIB`, default 5200) plus the 1.5 GiB reserve
     (#278).
+-   **Fewer reads of `/running` (2026-11-28, owner-approved).** Reading
+    `/running` appears to reset llama-swap's idle `ttl`
+    (`tests/local-model/README.md` §5), so: (1) a positive `/running` (and
+    `/v1/models`) answer is reused for 60 s, negatives never; (2) it is not
+    read at all when free VRAM already covers a cold start (model size plus
+    the reserve), because loaded and cold then give the same answer. This
+    refines the bullet above: loaded or cold still comes from `/running`,
+    only when the answer matters.
 
 ## Decisions for the owner
 
