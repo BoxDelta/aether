@@ -143,7 +143,7 @@ from `/etc/aether-dispatch/owner_id`: root-owned files at fixed paths that no
 environment variable changes.
 
 The dispatcher's trust check uses it (`github.check_trust`): an issue opened by the
-machine user (`DISPATCH_BOT_LOGIN`) counts as the owner's only if its signature
+machine user (`boxdelta-dispatch`, pinned in code) counts as the owner's only if its signature
 verifies for that repository, issue number, title and body, as fetched once in this
 run (the brief is built from the same fetch). Its labels, and who added them, do not
 matter. Such an issue always goes to Claude with no model call, and the local step
@@ -256,7 +256,9 @@ environment. The file must be mode 600. Variable names:
     The script checks the token's login and scope with GitHub before it
     writes, and never prints the token. After it succeeds and one run
     passes, delete your own fine-grained dispatcher token on GitHub.
--   `DISPATCH_BOT_LOGIN`: optional, default `boxdelta-dispatch`.
+-   There is no `DISPATCH_BOT_LOGIN`: the machine user is `boxdelta-dispatch`, pinned in code
+    (`proof.BOT_LOGIN`, #225). A leftover line in the env file is ignored, with a warning;
+    `DISPATCH_OWNER` may not be that name.
 -   `DISPATCH_LITELLM_KEY`: key for the local LiteLLM proxy.
 -   `DISPATCH_LITELLM_URL`: LiteLLM base URL; must be a loopback address,
     for example `http://127.0.0.1:4000`.

@@ -236,7 +236,7 @@ def is_owner(actor: Actor | None, settings: DispatchSettings) -> bool:
         and actor.login == settings.dispatch_owner
         and actor.kind == "User"
         and not actor.via_app
-        and actor.login != settings.dispatch_bot_login
+        and actor.login != proof.BOT_LOGIN
     )
 
 
@@ -248,7 +248,7 @@ class TokenIdentity:
 
 
 def check_token_identity(client: httpx.Client, settings: DispatchSettings) -> TokenIdentity:
-    """The token is the machine user's (ADR-041): its login is ``dispatch_bot_login``,
+    """The token is the machine user's (ADR-041): its login is ``proof.BOT_LOGIN``,
     never the owner's, and its only scope is ``public_repo``. The local path writes
     only after this passes."""
     response = _get(client, "/user")
@@ -256,7 +256,7 @@ def check_token_identity(client: httpx.Client, settings: DispatchSettings) -> To
     login = str(data.get("login") or "") if isinstance(data, dict) else ""
     if login == settings.dispatch_owner:
         return TokenIdentity(False, "the token is the owner's, not the machine user's")
-    if login != settings.dispatch_bot_login:
+    if login != proof.BOT_LOGIN:
         return TokenIdentity(False, "the token is not the machine user's")
     scopes = {s.strip() for s in response.headers.get("x-oauth-scopes", "").split(",")}
     if scopes != {"public_repo"}:
@@ -265,7 +265,7 @@ def check_token_identity(client: httpx.Client, settings: DispatchSettings) -> To
     return TokenIdentity(True, "machine user token", expires)
 
 
-def signature_trust(settings: DispatchSettings) -> proof.Trust | str:
+def signature_trust() -> proof.Trust | str:
     """What the signature check trusts: the bot's login, the public key and the owner's
     Discord ID, from the root-owned files at fixed paths (ADR-042). Or why it can't."""
     key = proof.load_public_key()
@@ -274,7 +274,7 @@ def signature_trust(settings: DispatchSettings) -> proof.Trust | str:
     owner_id = proof.load_owner_id()
     if owner_id is None:
         return "the owner id file is missing or not trusted"
-    return proof.Trust(settings.dispatch_bot_login, key, owner_id)
+    return proof.Trust(proof.BOT_LOGIN, key, owner_id)
 
 
 def check_signature(
@@ -287,7 +287,7 @@ def check_signature(
     if repository != proof.REPOSITORY:
         # The signature is bound to this repository (a constant); never accept it elsewhere.
         return TrustCheck(False, "bot issue without a valid signature: another repository")
-    resolved = signature_trust(settings) if trust is None else trust
+    resolved = signature_trust() if trust is None else trust
     if isinstance(resolved, str):
         return TrustCheck(False, f"bot issue without a valid signature: {resolved}")
     view = proof.IssueView(
@@ -307,7 +307,7 @@ def check_trust(
 ) -> TrustCheck:
     """Both ADR-030 checks: opened by the owner and ``dispatch:auto`` added by the owner.
     Or, for an issue the bot opened, a valid signature (ADR-042); ``signature`` is for tests."""
-    if issue.author == settings.dispatch_bot_login:
+    if issue.author == proof.BOT_LOGIN:
         return check_signature(issue, settings, signature)
     return _check_owner_trust(client, settings, issue)
 

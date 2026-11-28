@@ -117,3 +117,28 @@ def test_webhook_validation(tmp_path: Path, transform: Callable[[str], str]) -> 
         load_settings(write_env(tmp_path / "d.env", DISPATCH_DISCORD_WEBHOOK=url))
     assert "dispatch_discord_webhook" in str(info.value)
     assert url not in str(info.value)
+
+
+def test_the_bot_login_is_pinned_in_code_and_has_no_setting(tmp_path: Path) -> None:
+    from dispatch import proof
+
+    settings = load_settings(write_env(tmp_path / "d.env", DISPATCH_BOT_LOGIN="someone-else"))
+    assert not hasattr(settings, "dispatch_bot_login")
+    assert proof.BOT_LOGIN == "boxdelta-dispatch"
+
+
+def test_an_old_bot_login_line_is_warned_about_not_obeyed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    load_settings(write_env(tmp_path / "d.env", DISPATCH_BOT_LOGIN="someone-else"))
+    err = capsys.readouterr().err
+    assert "DISPATCH_BOT_LOGIN in the env file is ignored" in err and "someone-else" not in err
+
+    load_settings(write_env(tmp_path / "clean.env"))
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("owner", ["boxdelta-dispatch", "BoxDelta-Dispatch"])
+def test_the_owner_cannot_be_the_machine_user(tmp_path: Path, owner: str) -> None:
+    with pytest.raises(ConfigError, match="dispatch_owner"):
+        load_settings(write_env(tmp_path / "d.env", DISPATCH_OWNER=owner))
