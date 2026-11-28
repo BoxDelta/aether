@@ -32,7 +32,7 @@ runs in the dispatcher stack, outside this repository.
     dispatcher traffic included.
 
 -   Reading `/running` appears to reset llama-swap's `ttl` (see the ttl notes in
-    `tests/local-model/README.md`, PR #291). Don't poll it from scripts or dashboards.
+    `tests/local-model/README.md` §5). Don't poll it from scripts or dashboards.
     Aether reads it only when a request would go to llama-swap and free VRAM
     doesn't already decide, and reuses a positive answer for 60 s.
 

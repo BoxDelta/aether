@@ -210,4 +210,4 @@ timer. A tighter check would read at +16 minutes only (after a chat), then
 again a minute later.
 
 Consequence: Aether must not poll `/running` (or `/v1/models`, untested).
-See the follow-up PR that caches positive answers.
+Done in #298 (ADR-040 amendment: 60 s reuse, no read when VRAM decides).
