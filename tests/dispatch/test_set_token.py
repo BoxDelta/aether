@@ -102,11 +102,16 @@ def test_symlinked_env_file_is_refused(
     assert "old-owner-token" in env.read_text()
 
 
-def test_bot_login_comes_from_the_env_file(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bot_login_is_pinned_and_the_env_file_cannot_change_it(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dispatch import proof
+
+    assert tool.DEFAULT_BOT_LOGIN == proof.BOT_LOGIN
     env.write_text(env.read_text() + "DISPATCH_BOT_LOGIN=other-bot\n")
-    with pytest.raises(SystemExit, match="not other-bot"):
-        _run(monkeypatch, _token(), tool.DEFAULT_BOT_LOGIN, "public_repo")
-    _run(monkeypatch, _token(), "other-bot", "public_repo")
+    with pytest.raises(SystemExit, match="not boxdelta-dispatch"):
+        _run(monkeypatch, _token(), "other-bot", "public_repo")
+    _run(monkeypatch, _token(), tool.DEFAULT_BOT_LOGIN, "public_repo")
 
 
 def test_redirects_are_refused() -> None:

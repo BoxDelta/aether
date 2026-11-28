@@ -10,11 +10,14 @@ import ipaddress
 import os
 import re
 import stat
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+
+from dispatch.proof import BOT_LOGIN
 
 DEFAULT_ENV_FILE = Path("~/.config/aether-dispatch/dispatch.env")
 ENV_FILE_VAR = "DISPATCH_ENV_FILE"
@@ -36,8 +39,6 @@ class DispatchSettings(BaseSettings):
     dispatch_litellm_url: str
     dispatch_owner: str
     dispatch_repo: str
-    # The machine user whose classic token the dispatcher uses (ADR-041).
-    dispatch_bot_login: str = "boxdelta-dispatch"
     # Optional: only `triage --notify` needs it (ADR-030, #135). A credential.
     dispatch_discord_webhook: SecretStr | None = None
 
@@ -53,11 +54,19 @@ class DispatchSettings(BaseSettings):
         # The env file only: process environment variables are ignored on purpose.
         return (init_settings, dotenv_settings)
 
-    @field_validator("dispatch_owner", "dispatch_repo", "dispatch_bot_login")
+    @field_validator("dispatch_owner", "dispatch_repo")
     @classmethod
     def _plain_name(cls, value: str) -> str:
         if not _NAME.fullmatch(value):
             raise ValueError("must be a plain GitHub user or repository name")
+        return value
+
+    @field_validator("dispatch_owner")
+    @classmethod
+    def _owner_is_not_the_bot(cls, value: str) -> str:
+        # The machine user is pinned in code (proof.BOT_LOGIN, #225); it is never the owner.
+        if value.lower() == BOT_LOGIN.lower():
+            raise ValueError("must not be the machine user")
         return value
 
     @field_validator("dispatch_litellm_url")
@@ -137,11 +146,30 @@ def load_settings(path: Path | None = None) -> DispatchSettings:
         raise ConfigError(f"env file not found: {env_file}") from exc
     if mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise ConfigError(f"env file must be mode 600: {env_file}")
+    _warn_if_bot_login_is_set(env_file)
     try:
         return DispatchSettings(_env_file=env_file)
     except ValueError as exc:
         fields = sorted({str(err["loc"][0]) for err in _errors(exc) if err.get("loc")})
         raise ConfigError(f"invalid or missing settings: {', '.join(fields)}") from None
+
+
+_STALE_BOT_LOGIN = re.compile(r"^\s*(?:export\s+)?DISPATCH_BOT_LOGIN\s*=", re.MULTILINE)
+
+
+def _warn_if_bot_login_is_set(env_file: Path) -> None:
+    """The bot login is pinned in code (#225). An old line in the file changes nothing;
+    say so, so nobody thinks it still does."""
+    try:
+        text = env_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return  # the settings load reports an unreadable file
+    if _STALE_BOT_LOGIN.search(text):
+        print(
+            "warning: DISPATCH_BOT_LOGIN in the env file is ignored; "
+            f"the machine user is {BOT_LOGIN} (pinned in code, #225)",
+            file=sys.stderr,
+        )
 
 
 def _errors(exc: ValueError) -> list[dict[str, tuple[object, ...]]]:

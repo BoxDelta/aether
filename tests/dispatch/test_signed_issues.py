@@ -140,16 +140,15 @@ def test_missing_key_files_are_a_reason_not_an_exception(tmp_path: Path) -> None
 def test_the_default_loader_reads_the_fixed_files_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = make_settings(tmp_path)
     monkeypatch.setattr(proof, "load_public_key", lambda: KEY.public_key())
     monkeypatch.setattr(proof, "load_owner_id", lambda: OWNER_NUMBER)
-    assert github.signature_trust(settings) == TRUST
+    assert github.signature_trust() == TRUST
 
     monkeypatch.setattr(proof, "load_owner_id", lambda: None)
-    assert github.signature_trust(settings) == "the owner id file is missing or not trusted"
+    assert github.signature_trust() == "the owner id file is missing or not trusted"
 
     monkeypatch.setattr(proof, "load_public_key", lambda: "public key: the file is missing")
-    assert github.signature_trust(settings) == "public key: the file is missing"
+    assert github.signature_trust() == "public key: the file is missing"
 
 
 def test_without_the_files_a_bot_issue_is_refused(
@@ -175,7 +174,7 @@ def test_a_signed_issue_goes_to_claude_without_a_model_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings = make_settings(tmp_path)
-    monkeypatch.setattr(github, "signature_trust", lambda _settings: TRUST)
+    monkeypatch.setattr(github, "signature_trust", lambda: TRUST)
     issue = signed_issue(labels=(github.AUTO_LABEL, github.LOCAL_OK_LABEL))
     fake = FakeGitHub(
         issues=[_bot_item(issue)],
@@ -196,7 +195,7 @@ def test_an_unsigned_bot_issue_is_refused_at_trust(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings = make_settings(tmp_path)
-    monkeypatch.setattr(github, "signature_trust", lambda _settings: TRUST)
+    monkeypatch.setattr(github, "signature_trust", lambda: TRUST)
     item = issue_json(7, author=BOT, body="Do this.", labels=(github.AUTO_LABEL,))
     fake = FakeGitHub(issues=[item], events={7: [labeled(BOT)]})
     with fake.client(settings) as gh:
@@ -209,7 +208,7 @@ def test_the_brief_is_built_from_the_verified_issue(
 ) -> None:
     """The sorted item carries the very issue object that was verified."""
     settings = make_settings(tmp_path)
-    monkeypatch.setattr(github, "signature_trust", lambda _settings: TRUST)
+    monkeypatch.setattr(github, "signature_trust", lambda: TRUST)
     issue = signed_issue()
     fake = FakeGitHub(issues=[_bot_item(issue)])
     with fake.client(settings) as gh:
@@ -221,7 +220,7 @@ def test_the_brief_is_built_from_the_verified_issue(
 def test_a_signed_issue_never_goes_local(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Even if one reached the local list, the local step skips it (ADR-042 decision 5)."""
     settings = make_settings(tmp_path)
-    monkeypatch.setattr(github, "signature_trust", lambda _settings: TRUST)
+    monkeypatch.setattr(github, "signature_trust", lambda: TRUST)
     issue = signed_issue()
     fake = FakeGitHub(issues=[_bot_item(issue)])
     writer = FakeWriter()

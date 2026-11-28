@@ -24,11 +24,12 @@ from pathlib import Path
 
 VARIABLE = "DISPATCH_GITHUB_TOKEN"
 DEFAULT_ENV_FILE = Path("~/.config/aether-dispatch/dispatch.env")
+# The machine user (ADR-041), pinned in code like dispatch/proof.py BOT_LOGIN (#225); a test keeps
+# the two equal. This script runs alone (python3 -I), so it does not import the package.
 DEFAULT_BOT_LOGIN = "boxdelta-dispatch"
 API = "https://api.github.com/user"
 # Every spelling python-dotenv reads: "export X=", "X =", leading spaces.
 _DEFINES = re.compile(rf"^\s*(export\s+)?{VARIABLE}\s*=")
-_BOT = re.compile(r"^\s*(?:export\s+)?DISPATCH_BOT_LOGIN\s*=\s*['\"]?([\w-]+)['\"]?\s*$")
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -64,14 +65,6 @@ def check(token: str) -> tuple[str, str, str]:
     return login, scopes, expires
 
 
-def bot_login(text: str) -> str:
-    """``DISPATCH_BOT_LOGIN`` from the env file, as the dispatcher reads it."""
-    for line in text.splitlines():
-        if match := _BOT.match(line):
-            return match.group(1)
-    return DEFAULT_BOT_LOGIN
-
-
 def replace(text: str, token: str) -> str:
     lines = [line for line in text.splitlines() if not _DEFINES.match(line)]
     result = "\n".join([f"{VARIABLE}={token}", *lines]) + "\n"
@@ -104,7 +97,7 @@ def main() -> int:
     if path.is_symlink():
         raise SystemExit(f"{path} is a symlink; point DISPATCH_ENV_FILE at the real file")
     text = path.read_text("utf-8")
-    expected = bot_login(text)
+    expected = DEFAULT_BOT_LOGIN
     login, scopes, expires = check(token)
     if login != expected:
         raise SystemExit(f"the token belongs to {login or 'nobody'}, not {expected}")

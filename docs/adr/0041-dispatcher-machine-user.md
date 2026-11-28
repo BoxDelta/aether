@@ -74,7 +74,8 @@ of step 4b).
 4.  **Trust checks read the issue's timeline.** `dispatch:auto` and
     `dispatch:local-ok` count only when the last `labeled` event for that
     label was by the owner's own account: login `DISPATCH_OWNER` and account
-    type `User`, never `DISPATCH_BOT_LOGIN` (default `boxdelta-dispatch`).
+    type `User`, never the machine user `boxdelta-dispatch` (pinned in code, not a
+    setting; #225).
     A label the machine user adds, or re-adds after the owner, never counts,
     and neither does one an app added for the owner
     (`performed_via_github_app`). A title change by anyone but the owner
