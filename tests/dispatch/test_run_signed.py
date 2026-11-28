@@ -19,7 +19,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from dispatch import __main__ as cli
-from dispatch import classify, github, notify, proof, state
+from dispatch import classify, github, local, notify, proof, state
 from dispatch.github import Issue
 from tests.dispatch import helpers
 from tests.dispatch.helpers import (
@@ -111,6 +111,14 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
         notify, "make_client", lambda: real_notify_client(httpx.MockTransport(discord))
     )
     monkeypatch.setattr(github, "signature_trust", lambda: TRUST)
+
+    def never_local(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a signed bot issue must never start the local path")
+
+    # If a regression ever put a signed issue on the local list, fail loudly here instead of
+    # building a GitHub write client or starting Aider in the real working tree.
+    monkeypatch.setattr(github, "make_write_client", never_local)
+    monkeypatch.setattr(local, "LocalPath", never_local)
     return seen
 
 
