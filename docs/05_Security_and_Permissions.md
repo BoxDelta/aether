@@ -780,7 +780,7 @@ can't change what runs. Dependabot's `github-actions` entry updates the
 SHA and the comment together. `tests/test_workflow_pins.py` fails on any
 tag, branch or short-SHA reference.
 
-**The `web/` npm tree** (`web/package-lock.json`, reviewed in
+**The web UI's npm tree** (`web/package-lock.json`, reviewed in
 `docs/web-dependencies.md`, #240) is an accepted gap for now: it is covered
 by Dependabot alerts (a repository setting) and a manual
 `npm audit --audit-level=high`, but there is no Sentinel audit job yet (#243)
