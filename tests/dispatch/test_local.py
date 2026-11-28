@@ -407,3 +407,111 @@ def test_gitleaks_allow_marker_is_blocked(repo: Path, tmp_path: Path) -> None:
     tools = FakeTools(marker)
     outcome = _path(repo, make_settings(tmp_path), tools).attempt(ISSUE, _never)
     assert outcome.kind == "blocked" and "gitleaks:allow" in outcome.reason
+
+
+# --- test image: dispatch group, Node 22, baked web dependencies -----------------------
+
+
+def _web_edit(work: Path) -> None:
+    (work / "web" / "src").mkdir(parents=True)
+    (work / "web" / "src" / "Thing.tsx").write_text("export const x = 1;\n")
+
+
+def _docker_run_command(tools: FakeTools) -> str:
+    args, _ = next(c for c in tools.calls if c[0][:2] == ["docker", "run"])
+    return args[-1]
+
+
+def test_a_web_diff_runs_the_web_checks_offline_after_the_lock_check(
+    repo: Path, tmp_path: Path
+) -> None:
+    tools = FakeTools(_web_edit)
+    outcome = _path(repo, make_settings(tmp_path), tools).attempt(ISSUE, lambda b: 1)
+    assert outcome.kind == "opened"
+    command = _docker_run_command(tools)
+    assert command.startswith(local.TEST_COMMAND)  # the Python checks still run
+    web = command[len(local.TEST_COMMAND) :]
+    for step in ("npm run lint", "npm run typecheck", "npm test", "npm run build"):
+        assert step in web
+    # the lock files must match what the image was built from, before any npm step
+    assert web.index("sha256sum --check") < web.index("npm run lint")
+    args, _ = next(c for c in tools.calls if c[0][:2] == ["docker", "run"])
+    assert args[args.index("--network") + 1] == "none"
+
+
+def test_a_diff_outside_web_does_not_run_the_web_checks(repo: Path, tmp_path: Path) -> None:
+    tools = FakeTools(_fix_typo)
+    _path(repo, make_settings(tmp_path), tools).attempt(ISSUE, lambda b: 1)
+    assert _docker_run_command(tools) == local.TEST_COMMAND
+
+
+def _lock_repo(repo: Path) -> None:
+    (repo / "web").mkdir()
+    for name in ("package.json", "package-lock.json", ".npmrc"):
+        (repo / "web" / name).write_text(f"{name} v1\n")
+
+
+def _image_tag(repo: Path, tmp_path: Path) -> str:
+    return _path(repo, make_settings(tmp_path), FakeTools(_nothing)).image()
+
+
+@pytest.mark.parametrize(
+    "name", ["uv.lock", "pyproject.toml", "web/package-lock.json", "web/package.json", "web/.npmrc"]
+)
+def test_a_changed_lock_file_gives_a_new_image_tag(repo: Path, tmp_path: Path, name: str) -> None:
+    _lock_repo(repo)
+    before = _image_tag(repo, tmp_path)
+    with (repo / name).open("a") as handle:
+        handle.write("changed\n")
+    assert _image_tag(repo, tmp_path) != before
+
+
+def test_an_unrelated_file_keeps_the_image_tag(repo: Path, tmp_path: Path) -> None:
+    _lock_repo(repo)
+    before = _image_tag(repo, tmp_path)
+    (repo / "docs" / "guide.md").write_text("other\n")
+    assert _image_tag(repo, tmp_path) == before
+
+
+def test_a_missing_image_is_built_from_main_lock_files_and_a_failed_build_fails(
+    repo: Path, tmp_path: Path
+) -> None:
+    _lock_repo(repo)
+    built: list[str] = []
+    status = {"build": 0}
+
+    def runner(
+        args: Sequence[str], env: Mapping[str, str], cwd: Path | None, timeout: float
+    ) -> local.Result:
+        if list(args[:3]) == ["docker", "image", "inspect"]:
+            return local.Result(1, "", "")  # not built yet
+        assert list(args[:2]) == ["docker", "build"]
+        context = Path(args[-1])
+        built.extend(
+            sorted(p.relative_to(context).as_posix() for p in context.rglob("*") if p.is_file())
+        )
+        return local.Result(status["build"], "", "boom" if status["build"] else "")
+
+    path = local.LocalPath(make_settings(tmp_path), runner, repo, repo / ".dispatch" / "worktrees")
+    path.image()
+    assert built == [
+        ".python-version",
+        "Dockerfile",
+        "pyproject.toml",
+        "uv.lock",
+        "web/.npmrc",
+        "web/package-lock.json",
+        "web/package.json",
+    ]
+    status["build"] = 1
+    with pytest.raises(local.LocalError, match="test image build failed"):
+        path.image()
+
+
+def test_the_dockerfile_bakes_everything_the_offline_run_needs() -> None:
+    text = (local.IMAGE_DIR / "Dockerfile").read_text()
+    assert "node:22-slim@sha256:" in text and "python:3.14-slim@sha256:" in text
+    assert "--group dispatch" in text and "--locked" in text
+    assert "npm ci --ignore-scripts" in text
+    assert "web.sha256" in text
+    assert local.WEB_COMMAND.count("/deps/web.sha256") == 1

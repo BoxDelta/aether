@@ -96,11 +96,11 @@ trust, the always-Claude list and `dispatch:local-ok` are checked again.
     gitleaks on the export of the staged index. Blocked → brief, label
     `dispatch:claude`, nothing pushed. gitleaks comes from `PATH` or the
     one pre-commit built (`uv run pre-commit run gitleaks` once).
-4.  ruff, mypy and pytest in Docker: `--network none`, `--read-only`,
+4.  ruff, mypy and pytest (and, for a `web/` diff, the web checks) in Docker: `--network none`, `--read-only`,
     `--cap-drop ALL`, a hard timeout, on an export of exactly the staged
     index (read-only). The image
     (`aether-dispatch-test:<hash of the lock files>`) is built once from
-    main's `pyproject.toml`, `uv.lock` and `.python-version`.
+    main's `pyproject.toml`, `uv.lock`, `.python-version` and `web/` lock files.
 5.  Commit as `aether-dispatch`, push the branch (token in an HTTP header
     through git's environment), open a pull request into `main` with
     `Refs #<n>`, label it `dispatch:local`, post
@@ -123,7 +123,13 @@ command suggestions, URL detection, lint, test and analytics are off; a
 file the model mentions is never added mid-edit; only existing files the
 issue names (not on the always-Claude list, at most 5) are in the chat.
 So name the files in a `dispatch:local-ok` issue. The test image needs
-Docker; the first run builds it (network needed for that build only).
+Docker; the first run builds it (network needed for that build only). The
+image holds Python with the dev and `dispatch` groups and Node 22 with the web
+dependencies (`npm ci --ignore-scripts`, from main's `web/package-lock.json`); a diff
+that touches `web/` also runs lint, `tsc`, Vitest and the build, offline. The image tag
+hashes the lock files and the Dockerfile, so a changed lock file on main rebuilds it
+(a failed build fails the try), and the run refuses a staged `web/` whose lock files
+differ from the image's. The image is about 1.1 GB.
 
 Measured on 2026-11-27 (a one-line docs change, no push): Aider about
 25 s, the whole try about 40 s once the image exists.

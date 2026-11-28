@@ -9,9 +9,10 @@ Isolation:
   key; the bridge adds the real one outside): no GitHub token, no Discord webhook,
   no ``.env`` (a fresh worktree has none, and ``--env-file`` points at
   ``/dev/null``).
-- Tests (ruff, mypy, pytest without database tests) run in Docker with
-  ``--network none``, an export of the staged index mounted read-only, no capabilities, as the
-  owner's user, with no secret in the environment.
+- Tests (ruff, mypy, pytest without database tests; for a diff that touches web/ also
+  lint, tsc, Vitest and build, with Node and the web dependencies baked into the image)
+  run in Docker with ``--network none``, an export of the staged index mounted
+  read-only, no capabilities, as the owner's user, with no secret in the environment.
 - Only after the path check and the tests pass does the dispatcher commit, push
   the ``dispatch/<n>-<slug>`` branch (the token goes in a header through git's
   environment, never on the command line or in a file) and open a pull request.
@@ -56,6 +57,29 @@ DISPATCH_EMAIL = "aether-dispatch@users.noreply.github.com"
 TEST_COMMAND = (
     "ruff check . && ruff format --check . && mypy --cache-dir /tmp/mypy . "
     "&& pytest -q -p no:cacheprovider"
+)
+# The files the image is built from (all from main, never from the diff). A change to
+# any of them gives the image a new tag, so it is rebuilt; a failed build fails the try.
+IMAGE_INPUTS = (
+    "uv.lock",
+    "pyproject.toml",
+    ".python-version",
+    "web/package.json",
+    "web/package-lock.json",
+    "web/.npmrc",
+)
+# Web checks, only for a diff that touches web/. The staged web/ is copied to a tmpfs
+# (the export is read-only) and links the node_modules baked into the image (a real
+# directory of links, because Vite writes its cache into it); docs/ is
+# linked because web/ imports docs/design-system/tokens.json. The staged lock files
+# must equal the ones the image was built from, else the run fails (rebuild first).
+WEB_COMMAND = (
+    "cd /src/web && sha256sum --check --quiet /deps/web.sha256 "
+    "&& rm -rf /tmp/w && mkdir /tmp/w && cp -r /src/web /tmp/w/web "
+    "&& ln -s /src/docs /tmp/w/docs && mkdir /tmp/w/web/node_modules "
+    "&& ln -s /deps/web/node_modules/* /deps/web/node_modules/.bin /tmp/w/web/node_modules/ "
+    "&& cd /tmp/w/web "
+    "&& npm run lint && npm run typecheck && npm test && npm run build"
 )
 
 Kind = Literal["opened", "blocked", "failed"]
@@ -310,7 +334,8 @@ def sandbox_args(root: Path, work: Path, scratch: Path, gitdir: Path) -> list[st
     ]  # fmt: skip
 
 
-def docker_args(work: Path, image: str, name: str) -> list[str]:
+def docker_args(work: Path, image: str, name: str, web: bool = False) -> list[str]:
+    command = f"{TEST_COMMAND} && {WEB_COMMAND}" if web else TEST_COMMAND
     return [
         "docker", "run", "--rm", "--init",
         "--name", name,
@@ -329,7 +354,7 @@ def docker_args(work: Path, image: str, name: str) -> list[str]:
         "--volume", f"{work}:/src:ro",
         "--workdir", "/src",
         image,
-        "timeout", "-s", "KILL", str(TEST_TIMEOUT_S - 30), "sh", "-c", TEST_COMMAND,
+        "timeout", "-s", "KILL", str(TEST_TIMEOUT_S - 30), "sh", "-c", command,
     ]  # fmt: skip
 
 
@@ -449,8 +474,11 @@ class LocalPath:
 
     def image(self) -> str:
         """The test image, built from main's lock file only (the diff can't change it)."""
-        inputs = [self.root / n for n in ("uv.lock", "pyproject.toml", ".python-version")]
-        lock = b"".join(p.read_bytes() for p in [*inputs, IMAGE_DIR / "Dockerfile"])
+        present = [n for n in IMAGE_INPUTS if (self.root / n).is_file()]
+        lock = b"".join(
+            [n.encode() + (self.root / n).read_bytes() for n in present]
+            + [IMAGE_DIR.joinpath("Dockerfile").read_bytes()]
+        )
         tag = f"{IMAGE_NAME}:{hashlib.sha256(lock).hexdigest()[:12]}"
         if (
             self.run(
@@ -460,7 +488,8 @@ class LocalPath:
         ):
             return tag
         with tempfile.TemporaryDirectory(prefix="dispatch-image-") as context:
-            for name in ("pyproject.toml", "uv.lock", ".python-version"):
+            for name in present:
+                (Path(context) / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(self.root / name, Path(context) / name)
             shutil.copy(IMAGE_DIR / "Dockerfile", Path(context) / "Dockerfile")
             result = self.run(
@@ -473,12 +502,13 @@ class LocalPath:
             raise LocalError(f"test image build failed: {tail(result.stderr)}")
         return tag
 
-    def tests(self, export: Path) -> None:
-        """ruff, mypy and pytest in the no-network container, on the export."""
+    def tests(self, export: Path, web: bool = False) -> None:
+        """ruff, mypy and pytest in the no-network container, on the export; with
+        ``web`` (the diff touches web/) also lint, typecheck, Vitest and build."""
         name = f"dispatch-test-{secrets.token_hex(6)}"
         try:
             result = self.run(
-                docker_args(export, self.image(), name), base_env(), None, TEST_TIMEOUT_S
+                docker_args(export, self.image(), name, web), base_env(), None, TEST_TIMEOUT_S
             )
         finally:  # a timed-out docker CLI leaves the container running
             self.run(["docker", "kill", name], base_env(), None, GIT_TIMEOUT_S)
@@ -527,7 +557,7 @@ class LocalPath:
                 export = self.export(work, scratch)
                 if not self.no_secrets(export):
                     return Outcome("blocked", "gitleaks found a possible secret")
-                self.tests(export)
+                self.tests(export, web=any(f.startswith("web/") for f in check.files))
                 self.publish(issue, work, branch)
             return Outcome("opened", check.reason, open_pr(branch))
         except LocalError as exc:
