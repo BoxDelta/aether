@@ -366,6 +366,23 @@ class Router:
             logger.warning("Hardware probe failed", extra={"reason": type(exc).__name__})
             return None
 
+    async def _model_loaded(
+        self, target: Provider | None, snapshot: HardwareSnapshot | None
+    ) -> bool:
+        """Ask llama-swap whether its model is loaded, only when the answer matters.
+
+        Reading ``/running`` appears to reset llama-swap's idle ``ttl``
+        (tests/local-model/README.md §5), so Aether doesn't read it needlessly: only
+        for a request that would go to llama-swap, and only when free VRAM alone
+        doesn't already cover a cold start (then loaded or cold gives the same
+        answer). False means "treated as cold"."""
+        if not isinstance(target, LlamaSwapProvider):
+            return False
+        free = snapshot.gpu.vram_free_bytes if snapshot is not None else None
+        if free is not None and free >= target.vram_bytes + self._min_free_vram_bytes:
+            return False
+        return await target.is_loaded()
+
     def _headroom(
         self, snapshot: HardwareSnapshot | None, target: Provider | None, loaded: bool
     ) -> Headroom | None:
@@ -416,30 +433,26 @@ class Router:
                 # checked, and a cloud override runs no GPU probe (#121).
                 eligible = [p for p in eligible if p.name == options.override]
             need_probe = any(p.info.kind == "local" for p in eligible)
-            llama_swap = next((p for p in eligible if isinstance(p, LlamaSwapProvider)), None)
             snapshot_task = asyncio.ensure_future(self._snapshot()) if need_probe else None
-            # Loaded or cold comes from llama-swap's /running, not from the GPU.
-            loaded_task = (
-                asyncio.ensure_future(llama_swap.is_loaded()) if llama_swap is not None else None
-            )
             try:
                 statuses = await asyncio.gather(*(_available(p) for p in eligible))
                 snapshot = await snapshot_task if snapshot_task is not None else None
-                loaded = await loaded_task if loaded_task is not None else False
+                available = {p.name: ok for p, ok in zip(eligible, statuses, strict=True)}
+                # The model-aware check applies only to a request that goes to the
+                # llama-swap model itself (ADR-040): the first usable local provider,
+                # as choose_route picks it. Any other local provider gets the plain
+                # check.
+                first_local = next(
+                    (p for p in eligible if p.info.kind == "local" and available.get(p.name)),
+                    None,
+                )
+                loaded = await self._model_loaded(first_local, snapshot)
             finally:
                 # Cancelled (a client disconnect) or failed: don't leave the probe
-                # tasks behind unawaited (#121).
-                for task in (snapshot_task, loaded_task):
-                    if task is not None and not task.done():
-                        task.cancel()
+                # task behind unawaited (#121).
+                if snapshot_task is not None and not snapshot_task.done():
+                    snapshot_task.cancel()
 
-            available = {p.name: ok for p, ok in zip(eligible, statuses, strict=True)}
-            # The model-aware check applies only to a request that goes to the
-            # llama-swap model itself (ADR-040): the first usable local provider, as
-            # choose_route picks it. Any other local provider gets the plain check.
-            first_local = next(
-                (p for p in eligible if p.info.kind == "local" and available.get(p.name)), None
-            )
             headroom = self._headroom(snapshot, first_local, loaded)
             candidates = [
                 Candidate(

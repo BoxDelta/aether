@@ -326,7 +326,7 @@ def test_a_loaded_model_needs_no_new_vram() -> None:
 
 def test_a_cold_model_needs_its_size_plus_the_reserve() -> None:
     ok = has_local_headroom(free_only(6736), model_bytes=MODEL)
-    assert ok.ok and "model not loaded" in ok.reason
+    assert ok.ok and "covers a cold start" in ok.reason
     no = has_local_headroom(free_only(6735), model_bytes=MODEL)
     assert not no.ok and "below model 5200 MiB plus reserve 1536 MiB" in no.reason
     assert not has_local_headroom(free_only(None), model_bytes=MODEL).ok

@@ -730,3 +730,121 @@ def test_no_request_reaches_an_untrusted_host_for_a_cloud_override(identity: Ide
     out = asyncio.run(r.handle(request(), RouteOptions(allow_cloud=True, override="claude")))
 
     assert out.decision.provider == "claude" and rec.requests == []
+
+
+# --- don't keep the model warm (reading /running appears to reset the ttl) -------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def clocked(handler: Handler | None = None) -> tuple[LlamaSwapProvider, Recorder, Clock]:
+    rec = Recorder(handler or running("ready"))
+    clock = Clock()
+    p = LlamaSwapProvider(
+        URL, MODEL, api_key=SecretStr(KEY), transport=httpx.MockTransport(rec), clock=clock
+    )
+    return p, rec, clock
+
+
+def _paths(rec: Recorder) -> list[str]:
+    return [r.url.path for r in rec.requests]
+
+
+def test_a_loaded_answer_is_reused_for_a_minute() -> None:
+    p, rec, clock = clocked()
+
+    assert asyncio.run(p.is_loaded()) and asyncio.run(p.is_loaded())
+    assert _paths(rec) == ["/running"]
+
+    clock.now += 59
+    assert asyncio.run(p.is_loaded())
+    assert _paths(rec) == ["/running"]
+    clock.now += 2
+    assert asyncio.run(p.is_loaded())
+    assert _paths(rec) == ["/running", "/running"]
+
+
+def test_a_cold_answer_is_never_cached() -> None:
+    p, rec, _ = clocked(running(None))
+
+    assert not asyncio.run(p.is_loaded()) and not asyncio.run(p.is_loaded())
+    assert _paths(rec) == ["/running", "/running"]
+
+
+def test_availability_is_reused_for_a_minute_and_failures_are_not_cached() -> None:
+    p, rec, clock = clocked()
+
+    assert asyncio.run(p.check_available()) and asyncio.run(p.check_available())
+    assert _paths(rec) == ["/v1/models"]
+    clock.now += 61
+    assert asyncio.run(p.check_available())
+    assert _paths(rec) == ["/v1/models", "/v1/models"]
+
+    down, rec2, _ = clocked(lambda _: httpx.Response(500))
+    assert not asyncio.run(down.check_available()) and not asyncio.run(down.check_available())
+    assert len(rec2.requests) == 2
+
+
+def test_a_failed_chat_forgets_the_positive_answers() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/completions"):
+            return httpx.Response(503)
+        return running("ready")(req)
+
+    p, rec, _ = clocked(handler)
+    assert asyncio.run(p.is_loaded()) and asyncio.run(p.check_available())
+
+    with pytest.raises(ProviderUnavailable):
+        generate(p, request())
+    assert asyncio.run(p.is_loaded()) and asyncio.run(p.check_available())
+
+    assert _paths(rec).count("/running") == 2 and _paths(rec).count("/v1/models") == 2
+
+
+def _decide(identity: Identity, handler: Handler, free_mib: int) -> tuple[Recorder, str]:
+    from tests.fakes import FakeProvider
+
+    p, rec = provider(handler)
+    r = Router(
+        [p, FakeProvider("claude", "cloud")],
+        identity,
+        secret_check=CHECK,
+        probe=_probe(free_mib),
+    )
+    out = asyncio.run(r.handle(request(), RouteOptions(allow_cloud=True)))
+    return rec, out.decision.provider
+
+
+def test_routing_does_not_read_running_when_free_vram_already_decides_it(
+    identity: Identity,
+) -> None:
+    rec, chosen = _decide(identity, running(None), 7105)
+
+    assert chosen == PROVIDER_NAME
+    assert "/running" not in [r.url.path for r in rec.requests]
+
+
+def test_routing_reads_running_when_vram_is_short(identity: Identity) -> None:
+    rec, chosen = _decide(identity, running("ready"), 1131)
+
+    assert chosen == PROVIDER_NAME
+    assert [r.url.path for r in rec.requests].count("/running") == 1
+
+
+def test_routing_to_the_cloud_for_another_reason_never_reads_running(identity: Identity) -> None:
+    from tests.fakes import FakeProvider
+
+    p, rec = provider(running("ready"))
+    r = Router(
+        [p, FakeProvider("claude", "cloud")], identity, secret_check=CHECK, probe=_probe(1131)
+    )
+
+    asyncio.run(r.handle(request(), RouteOptions(allow_cloud=True, override="claude")))
+
+    assert rec.requests == []
