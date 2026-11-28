@@ -121,7 +121,7 @@ Docker; the first run builds it (network needed for that build only).
 Measured on 2026-11-27 (a one-line docs change, no push): Aider about
 25 s, the whole try about 40 s once the image exists.
 
-## Owner signature (step 4d, ADR-042; module only so far)
+## Owner signature (step 4d, ADR-042; the bot is not built yet)
 
 `dispatch/proof.py` holds the check for issues the Discord bot makes: an
 Ed25519 signature in the last line of the body, bound to the repository, the
@@ -130,8 +130,16 @@ title and the exact body text. The bot (not built yet) signs with a key only
 its own Linux user can read. The dispatcher and `verify` (not built yet) hold
 only the public key, from `/etc/aether-dispatch/proof.pub`, and the owner's ID
 from `/etc/aether-dispatch/owner_id`: root-owned files at fixed paths that no
-environment variable changes. Nothing calls the module yet, so no issue is
-trusted through it today.
+environment variable changes.
+
+The dispatcher's trust check uses it (`github.check_trust`): an issue opened by the
+machine user (`DISPATCH_BOT_LOGIN`) counts as the owner's only if its signature
+verifies for that repository, issue number, title and body, as fetched once in this
+run (the brief is built from the same fetch). Its labels, and who added them, do not
+matter. Such an issue always goes to Claude with no model call, and the local step
+skips it; `dispatch:local-ok` from the bot never counts. Without the two root-owned
+files, or without a valid signature, a bot issue is refused at the trust step. No bot
+exists yet, so no issue carries a signature today.
 
 It needs `cryptography`, in the `dispatch` dependency group:
 `uv sync --locked --group dispatch`. The proof tests fail without it.
