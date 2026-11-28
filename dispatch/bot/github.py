@@ -58,9 +58,19 @@ class BotGitHub:
     # --- the allowlist ---------------------------------------------------------------
 
     def _guard(self, request: httpx.Request) -> None:
-        if request.url.host != API_HOST or request.url.scheme != "https" or request.url.query:
+        url = request.url
+        if (
+            url.host != API_HOST
+            or url.scheme != "https"
+            or url.port not in (None, 443)
+            or url.userinfo
+            or url.query
+        ):
             raise BotGitHubError("refused: not an allowed bot request")
-        method, path, body = request.method, request.url.path, request.content
+        method, path, body = request.method, url.path, request.content
+        if method == "GET" and path == "/user":
+            return  # the one harmless read: whose token is this
+
         if method == "POST" and _ISSUES.fullmatch(path):
             if set(_json_object(body)) != {"title", "body"}:
                 raise BotGitHubError("refused: a new issue has a title and a body only")
@@ -72,6 +82,7 @@ class BotGitHub:
                 raise BotGitHubError("refused: the body is edited once, on the new issue")
             if set(_json_object(body)) != {"body"}:
                 raise BotGitHubError("refused: only the body may change")
+            self._edited.add(number)  # marked before it is sent: a failed answer does not reopen it
             return
         label = _LABELS.fullmatch(path)
         if method == "POST" and label:
@@ -80,6 +91,23 @@ class BotGitHub:
                 raise BotGitHubError("refused: exactly the two labels, after the edit")
             return
         raise BotGitHubError("refused: not an allowed bot request")
+
+    def check_identity(self) -> None:
+        """The token is the machine user's, checked with a read before anything is created."""
+        if self._checked_user:
+            return
+        try:
+            response = self._client.get("/user")
+            response.raise_for_status()
+            data = response.json()
+        except BotGitHubError:
+            raise
+        except (httpx.HTTPError, ValueError):
+            raise BotGitHubError("GitHub request failed") from None
+        login = data.get("login") if isinstance(data, dict) else None
+        if login != proof.BOT_LOGIN:
+            raise BotGitHubError("the token is not the machine user's")
+        self._checked_user = True
 
     # --- the three calls ---------------------------------------------------------------
 
@@ -103,7 +131,6 @@ class BotGitHub:
 
     def edit_body(self, number: int, body: str) -> None:
         self._send("PATCH", f"{_REPO}/issues/{int(number)}", {"body": body})
-        self._edited.add(int(number))
 
     def add_labels(self, number: int) -> None:
         self._send("POST", f"{_REPO}/issues/{int(number)}/labels", {"labels": list(LABELS)})

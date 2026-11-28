@@ -18,6 +18,8 @@ class Server:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.method == "GET" and request.url.path == "/user":
+            return httpx.Response(200, json={"login": self.login})
         if request.method == "POST" and request.url.path == BASE:
             return httpx.Response(201, json={"number": 7, "user": {"login": self.login}})
         return httpx.Response(200, json={})
@@ -148,8 +150,9 @@ def test_everything_else_is_refused_before_it_is_sent(method: str, path: str) ->
     gh, server = make()
     gh.create_issue("T", "x")
     sent = len(server.requests)
+    payload = {"title": "T", "body": "x"} if method == "POST" else {"body": "x"}
     with pytest.raises(BotGitHubError):
-        gh._send(method, path, {"body": "x"})
+        gh._send(method, path, payload)
     assert len(server.requests) == sent
 
 
@@ -196,3 +199,53 @@ def test_an_issue_without_a_real_number_is_an_error(answer: dict[str, object]) -
     )
     with pytest.raises(BotGitHubError):
         gh.create_issue("T", "x")
+
+
+def test_the_identity_check_reads_user_once_and_refuses_another_account() -> None:
+    gh, server = make()
+    gh.check_identity()
+    gh.check_identity()
+    assert [(r.method, r.url.path) for r in server.requests] == [("GET", "/user")]
+
+    other, _ = make(Server(login="BoxDelta"))
+    with pytest.raises(BotGitHubError, match="not the machine user"):
+        other.check_identity()
+
+
+def test_get_user_is_the_only_read_allowed() -> None:
+    gh, server = make()
+    for path in (BASE, f"{BASE}/7", "/user/emails", "/repos/BoxDelta/aether"):
+        with pytest.raises(BotGitHubError):
+            gh._send("GET", path, {})
+    assert server.requests == []
+
+
+def test_a_patch_that_failed_still_uses_up_the_edit() -> None:
+    """GitHub may have applied it before the error: the issue is not editable again."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(201, json={"number": 7, "user": {"login": proof.BOT_LOGIN}})
+        return httpx.Response(500)
+
+    gh = BotGitHub("fake-github-token-2", httpx.MockTransport(handler))
+    number = gh.create_issue("T", "x")
+    with pytest.raises(BotGitHubError, match="GitHub request failed"):
+        gh.edit_body(number, "x\nproof")
+    with pytest.raises(BotGitHubError, match="edited once"):
+        gh.edit_body(number, "x\nproof again")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://api.github.com:8443/repos/BoxDelta/aether/issues",
+        "https://user:pw@api.github.com/repos/BoxDelta/aether/issues",
+        "https://api.github.com/repos/BoxDelta/aether/issues?x=1",
+    ],
+)
+def test_ports_user_info_and_queries_are_refused(url: str) -> None:
+    gh, server = make()
+    with pytest.raises(BotGitHubError, match="not an allowed"):
+        gh._client.post(url, content=b'{"title":"T","body":"x"}')
+    assert server.requests == []

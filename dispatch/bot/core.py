@@ -8,6 +8,7 @@ It never repeats task text in a reply, a log line or an error.
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,6 +57,7 @@ class Bot:
     ) -> None:
         self._settings, self._key, self._github = settings, signing_key, github
         self._state_file, self._clock = state_file, clock
+        self._lock = threading.Lock()  # one task at a time: state is read, checked and saved
 
     def allowed(self, request: Request) -> bool:
         """The numeric checks of ADR-042 decision 4. No names are compared."""
@@ -70,6 +72,10 @@ class Bot:
     def handle(self, request: Request) -> Reply | None:
         if not self.allowed(request):
             return None  # silently: no reply, nothing logged about the text or the person
+        with self._lock:
+            return self._handle_allowed(request)
+
+    def _handle_allowed(self, request: Request) -> Reply | None:
         try:
             state = bot_state.load(self._state_file)
         except bot_state.BotStateError:
@@ -83,6 +89,11 @@ class Bot:
         refusal = _refusal(request)
         if refusal is not None:
             return Reply(f"Not created: {refusal}.")
+        try:
+            self._github.check_identity()  # a read, before anything is created
+        except BotGitHubError:
+            log.error("the GitHub token is not usable as the machine user")
+            return Reply("The bot's GitHub token is not the machine user's; nothing was created.")
         state.record(request.interaction_id, now)  # before any call: a crash must not repeat it
         bot_state.save(state, self._state_file)
         return self._create(request, now)
@@ -94,7 +105,10 @@ class Bot:
             number = self._github.create_issue(title, text)
         except BotGitHubError:
             log.error("create failed")
-            return Reply("GitHub refused the task; nothing was created.")
+            return Reply(
+                "GitHub did not confirm the task. An unsigned issue may exist; the dispatcher "
+                "skips it. Send the task again."
+            )
         subject = proof.Subject(number, title, text)
         body = proof.sign_body(self._key, subject, str(self._settings.owner_id), ts=int(now))
         try:

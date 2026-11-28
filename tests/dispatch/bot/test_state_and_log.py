@@ -86,3 +86,60 @@ def test_the_filter_cleans_messages_arguments_and_tracebacks() -> None:
     text = "\n".join(handler.lines)
     assert "fake-discord-token-1" not in text and "[redacted]" in text
     assert "ValueError" in text  # the type is kept, the message and traceback are not
+
+
+def test_every_logger_is_cleaned_including_children_and_late_handlers() -> None:
+    undo = bot_log.install_everywhere(["fake-discord-token-1"])
+    try:
+        late = Collect()
+        late.setFormatter(logging.Formatter("%(message)s"))
+        child = logging.getLogger("httpx.test_cleaned")
+        child.propagate = False
+        child.addHandler(late)  # a handler added after install, on a child logger
+        child.setLevel(logging.DEBUG)
+        child.info("sent %s to GitHub", "fake-discord-token-1")
+        child.info("Authorization: Bearer abcdefgh12345678")
+        try:
+            raise RuntimeError("leaks fake-discord-token-1")
+        except RuntimeError:
+            child.error("failed", exc_info=True)
+    finally:
+        undo()
+    text = "\n".join(late.lines)
+    assert "fake-discord-token-1" not in text and "abcdefgh12345678" not in text
+    assert "RuntimeError" in text and "leaks" not in text
+
+
+def test_a_log_call_with_bad_arguments_does_not_raise_in_the_factory() -> None:
+    undo = bot_log.install_everywhere(["fake-discord-token-1"])
+    try:
+        record = logging.getLogger("x").makeRecord(
+            "x", logging.INFO, "f", 1, "%d items", ("a",), None
+        )
+    finally:
+        undo()
+    assert record.getMessage() == "%d items"
+
+
+def test_the_factory_and_the_hook_are_put_back_by_undo() -> None:
+    import sys
+
+    factory, hook = logging.getLogRecordFactory(), sys.excepthook
+    undo = bot_log.install_everywhere(["fake-discord-token-1"])
+    assert logging.getLogRecordFactory() is not factory and sys.excepthook is not hook
+    undo()
+    assert logging.getLogRecordFactory() is factory and sys.excepthook is hook
+
+
+def test_the_uncaught_exception_hook_writes_only_the_type(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import sys
+
+    undo = bot_log.install_everywhere(["fake-discord-token-1"])
+    try:
+        sys.excepthook(ValueError, ValueError("fake-discord-token-1"), None)
+    finally:
+        undo()
+    err = capsys.readouterr().err
+    assert err.strip() == "uncaught ValueError"

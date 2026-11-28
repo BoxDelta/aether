@@ -165,3 +165,20 @@ def test_an_encrypted_key_is_refused_without_a_password_prompt(tmp_path: Path) -
     )
     with pytest.raises(BotConfigError, match="without a password"):
         config.load_private_key(private(folder(tmp_path) / "enc.key", pem))
+
+
+def test_a_fifo_is_refused_without_blocking(tmp_path: Path) -> None:
+    path = folder(tmp_path) / "bot.env"
+    os.mkfifo(path, 0o600)
+    with pytest.raises(BotConfigError, match="not a regular file"):
+        config.load_settings(path)
+
+
+def test_a_symlinked_folder_is_refused(tmp_path: Path) -> None:
+    real = folder(tmp_path) / "real"
+    real.mkdir(mode=0o700)
+    private(real / "bot.env", ENV)
+    link = tmp_path / "etc"
+    link.symlink_to(real)
+    with pytest.raises(BotConfigError, match="real folder"):
+        config.load_settings(link / "bot.env")

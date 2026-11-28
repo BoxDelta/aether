@@ -2,11 +2,13 @@
 
 import json
 import logging
+import threading
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import httpx
 import pytest
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from dispatch import proof
@@ -29,8 +31,12 @@ class FakeGitHub:
     fail_at: str | None = None
     login: str = proof.BOT_LOGIN
     calls: list[tuple[str, str, dict[str, object]]] = field(default_factory=list)
+    reads: int = 0  # GET /user: whose token is this
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/user":
+            self.reads += 1
+            return httpx.Response(200, json={"login": self.login})
         payload = json.loads(request.content)
         self.calls.append((request.method, request.url.path, payload))
         if self.fail_at == request.method + request.url.path.rsplit("/", 1)[-1]:
@@ -152,13 +158,32 @@ def test_the_title_is_signed_trimmed(tmp_path: Path) -> None:
     assert result.ok
 
 
-def test_the_signature_is_for_the_route_claude_and_this_repository(tmp_path: Path) -> None:
-    """The message the bot signs is the one `verify` rebuilds: claude route, BoxDelta/aether."""
+def test_the_signature_is_bound_to_the_claude_route_and_this_repository(tmp_path: Path) -> None:
+    """Rebuild the message the bot signed: the right route and repository verify, others do not."""
     bot, fake, _ = make_bot(tmp_path)
     bot.handle(request())
     body = str(fake.calls[1][2]["body"])
-    assert proof.ROUTE == "claude" and proof.REPOSITORY == "BoxDelta/aether"
-    assert proof.split_body(body) is not None
+    parts = proof.split_body(body)
+    assert parts is not None
+    text, ts, nonce, signature = parts
+    public = KEY.public_key()
+
+    def message(**over: object) -> bytes:
+        fields = {
+            "number": 228,
+            "owner_id": str(OWNER_ID),
+            "ts": ts,
+            "nonce": nonce,
+            "title": "Fix the flaky test",
+            "text": text,
+            **over,
+        }
+        return proof.message(proof.Signed(**fields))  # type: ignore[arg-type]
+
+    public.verify(signature, message())  # raises if the bot signed anything else
+    for wrong in ({"route": "local"}, {"repository": "someone/else"}, {"owner_id": "1"}):
+        with pytest.raises(InvalidSignature):
+            public.verify(signature, message(**wrong))
 
 
 def test_a_proof_for_another_issue_number_would_not_verify(tmp_path: Path) -> None:
@@ -177,7 +202,7 @@ def test_a_proof_for_another_issue_number_would_not_verify(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("fail_at", "needle", "calls"),
     [
-        ("POSTissues", "nothing was created", 1),
+        ("POSTissues", "did not confirm the task", 1),
         ("PATCH228", "created but could not be signed", 2),
         ("POSTlabels", "could not be labelled", 3),
     ],
@@ -194,11 +219,49 @@ def test_a_failed_step_gets_a_fixed_reply(
     assert "boom" not in reply.text + caplog.text  # GitHub's message is not passed on
 
 
-def test_a_token_that_is_not_the_machine_user_creates_nothing_more(tmp_path: Path) -> None:
-    bot, fake, _ = make_bot(tmp_path, FakeGitHub(login="BoxDelta"))
+def test_a_token_that_is_not_the_machine_user_is_found_before_anything_is_created(
+    tmp_path: Path,
+) -> None:
+    bot, fake, path = make_bot(tmp_path, FakeGitHub(login="BoxDelta"))
     reply = bot.handle(request())
-    assert reply is not None and "nothing was created" in reply.text
-    assert len(fake.calls) == 1  # no edit, no labels: stopped after the create
+    assert reply is not None and "not the machine user's; nothing was created" in reply.text
+    assert fake.reads == 1 and fake.calls == []  # one read, no create, no edit, no labels
+    assert not path.exists()  # and the task was not counted
+
+
+def test_the_token_is_checked_once_per_run(tmp_path: Path) -> None:
+    bot, fake, _ = make_bot(tmp_path)
+    bot.handle(request(interaction_id=1))
+    bot.handle(request(interaction_id=2))
+    assert fake.reads == 1
+
+
+def test_two_threads_with_the_same_interaction_make_one_issue(tmp_path: Path) -> None:
+    bot, fake, _ = make_bot(tmp_path)
+    results: list[object] = []
+
+    def work() -> None:
+        results.append(bot.handle(request(interaction_id=9)))
+
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sum(r is not None for r in results) == 1
+    assert len(fake.calls) == 3
+
+
+def test_ids_of_the_wrong_type_are_refused(tmp_path: Path) -> None:
+    bot, fake, _ = make_bot(tmp_path)
+    for change in (
+        {"user_id": str(OWNER_ID)},
+        {"guild_id": str(GUILD)},
+        {"channel_id": float(CHANNEL)},
+        {"user_id": True},
+    ):
+        assert bot.handle(request(**change)) is None
+    assert fake.calls == [] and fake.reads == 0
 
 
 # --- refusing the input ---------------------------------------------------------------
