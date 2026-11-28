@@ -54,6 +54,8 @@ are in `docs/adr/`; a longer tour is in `docs/CODE_TOUR.md`.
 -   Format check: `uv run ruff format --check .`
 -   Type check (mypy, strict): `uv run mypy`
 -   Local hooks: `uv run pre-commit run --all-files`
+-   Check a bot-opened issue's owner signature (what `/work-on` runs):
+    `uv run --group dispatch python -m dispatch verify <n>`
 -   Web UI (job `web`; fish, from `web/`): `npm ci`, `npm run lint`,
     `npm run typecheck`, `npm test`, `npm run build`,
     `npm audit --audit-level=high`; licences from the repo root:

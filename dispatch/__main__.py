@@ -23,7 +23,7 @@ import httpx
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from dispatch import brief, classify, github, local, notify, rules, state
+from dispatch import brief, classify, github, local, notify, rules, state, verify
 from dispatch.config import ConfigError, DispatchSettings, load_settings
 
 REPORTS_DIR = Path(__file__).resolve().parents[1] / ".dispatch" / "reports"
@@ -341,6 +341,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--no-local", action="store_true", help="skip the local path this run")
     evaluate = sub.add_parser("eval", help="sort a fixed set of past issues")
     evaluate.add_argument("path", type=Path)
+    verifier = sub.add_parser(
+        "verify", help="check the owner signature on a bot-opened issue (ADR-042); no settings"
+    )
+    verifier.add_argument("number", type=int)
     return parser
 
 
@@ -405,6 +409,12 @@ def _run(
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "verify":  # before any settings: it needs no token and no env file
+        return verify.run_cli(args.number)
+    return _main_with_settings(args)
+
+
+def _main_with_settings(args: argparse.Namespace) -> int:
     try:
         settings = load_settings()
     except ConfigError as exc:
