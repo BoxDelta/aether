@@ -8,8 +8,8 @@ needs the owner's approval and a new entry here.
 ## Rules
 
 - **Exact versions.** `web/package.json` has no `^` or `~`; `web/.npmrc` sets
-  `save-exact=true`. `web/package-lock.json` is committed and CI installs with
-  `npm ci`.
+  `save-exact=true`. `web/package-lock.json` is committed. Sentinel will install with
+  `npm ci` once its web job exists (#243); until then `npm ci` is run by hand.
 - **At least two weeks old.** Resolved with `npm install --before=<date>` (here
   2026-11-14), so every direct and transitive version was already published on that
   date. Newer releases wait for a reviewed update.
@@ -56,7 +56,8 @@ Each: version, published, licence, last release of the package, what it is for.
   6.1, so 6.0.3 is the newest version that works with the linter. Move to 7 together
   with a `typescript-eslint` release that supports it.
 - `tailwindcss` 4.3.5 and `@tailwindcss/vite` 4.3.5: 2026-11-06, MIT, active. Styling,
-  mapped to the Design System tokens (`src/theme.css`). Brings `lightningcss` (MPL-2.0,
+  mapped to the Design System tokens (`src/theme.css`), which resets Tailwind's own
+  colours, type sizes, fonts and radii so only the tokens exist. Brings `lightningcss` (MPL-2.0,
   a build tool, not shipped in the output).
 - `vitest` 5.1.0: 2026-11-02, MIT, active. Tests.
 - `eslint` 10.15.0: 2026-11-13, MIT, active. Linting.
@@ -67,13 +68,17 @@ Each: version, published, licence, last release of the package, what it is for.
     `eslint-plugin-react-hooks` 7.1.1 (MIT) and `globals` 17.14.0 (MIT): ESLint's
     TypeScript parser and rules, and the React hooks rules.
 
-## Whole lock (241 packages, 13 of them reach the built site)
+## Whole lock (241 packages: 13 not dev-only, 11 bundled into the site)
 
 - Licences: MIT 184, Apache-2.0 17, ISC 11, MPL-2.0 12 (all `lightningcss`, build
   only), BSD-2-Clause 6, BSD-3-Clause 2, BlueOak-1.0.0 4 (`minimatch` and friends,
   permissive), 0BSD 2, OFL-1.1 2 (the fonts), CC-BY-4.0 1 (`caniuse-lite` data, build
   only). No GPL or AGPL.
 - Every package in the lock is published on the npm registry with a hash.
+- Of the 13 non-dev entries, `@types/react` and `csstype` are types only; 11 end up
+  in `dist/`: `react`, `react-dom`, `scheduler`, `clsx`, `class-variance-authority`,
+  `tailwind-merge`, `lucide-react`, `@radix-ui/react-slot`,
+  `@radix-ui/react-compose-refs` and the two `@fontsource` packages.
 
 ## Updating
 
@@ -81,9 +86,9 @@ Each: version, published, licence, last release of the package, what it is for.
 2. `npm install --before=<date> --save-exact <package>` (or the whole set), in `web/`.
 3. Read the changelog, run `npm run typecheck && npm run lint && npm test && npm run build`
    and `npm audit --audit-level=high`.
-4. Update this file and open a pull request. Dependabot for npm (with the same
-   two-week cooldown) and a Sentinel web job are follow-ups that need `.github/`
-   changes.
+4. Update this file and open a pull request. Dependabot for npm (with a
+   two-week cooldown, #282) and the Sentinel web job (#243) need `.github/`
+   changes and are not in place yet.
 
 ## Checklist answers (docs/03 §8), for the set as a whole
 

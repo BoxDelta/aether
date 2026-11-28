@@ -44,8 +44,29 @@ describe("theme.css matches docs/design-system/tokens.json", () => {
     }
   });
 
-  it("declares nothing the tokens do not have", () => {
-    const names = [...themeCss.matchAll(/^\s*--color-([a-z0-9-]+):/gm)].map((m) => m[1]);
-    expect(names.sort()).toEqual(tokens.color.tokens.map((t) => t.name).sort());
+  it("declares exactly the tokens, once each, and nothing else", () => {
+    const declarations = [...themeCss.matchAll(/^\s*(--[a-z0-9-]+\*?):\s*([^;]+);/gm)];
+    const names = declarations.map((m) => String(m[1]));
+    expect(new Set(names).size, "a variable is declared twice").toBe(names.length);
+
+    const resets = names.filter((name) => name.endsWith("*"));
+    expect(resets.sort()).toEqual(["--color-*", "--font-*", "--radius-*", "--text-*"]);
+
+    const expected = [
+      ...tokens.color.tokens.map((t) => `--color-${t.name}`),
+      ...tokens.type.groups.flatMap((g) =>
+        g.styles.flatMap((s) => [
+          `--text-${s.name}`,
+          `--text-${s.name}--line-height`,
+          `--text-${s.name}--font-weight`,
+        ]),
+      ),
+      "--font-sans",
+      "--font-mono",
+      ...tokens.spacing.tokens.map((t) => `--spacing-${t.name}`),
+      ...tokens.radius.tokens.map((t) => `--${t.name}`),
+      ...tokens.size.tokens.map((t) => `--spacing-${t.name}`),
+    ];
+    expect(names.filter((name) => !name.endsWith("*")).sort()).toEqual(expected.sort());
   });
 });

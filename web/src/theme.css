@@ -1,6 +1,13 @@
-/* Generated from docs/design-system/tokens.json (owner-approved, 2026-11-28).
-   Do not hand-edit values: src/theme.test.ts fails if this file and the tokens differ. */
+/* Mapped from docs/design-system/tokens.json (owner-approved, 2026-11-28).
+   src/theme.test.ts fails if a value differs or a variable is missing or extra.
+   The resets below remove Tailwind's own colours, type sizes, fonts and radii, so only
+   the Design System's exist. (Tailwind's numeric spacing scale stays; prefer space-*.) */
 @theme {
+  --color-*: initial;
+  --text-*: initial;
+  --font-*: initial;
+  --radius-*: initial;
+
   /* Colour: dark is the only theme for v1. */
   --color-surface-0: #0B0C0E;
   --color-surface-1: #0E0F12;

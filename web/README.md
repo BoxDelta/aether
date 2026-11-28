@@ -3,8 +3,10 @@
 React, TypeScript and Tailwind, built by Vite into static files (ADR-034). There is no
 Node process at runtime: Core serves `web/dist/`. Look and feel come from the approved
 Design System in `../docs/design-system/`; `src/theme.css` maps its tokens into
-Tailwind, and `src/theme.test.ts` fails if the two differ. Do not add colours or sizes
-per screen.
+Tailwind (and removes Tailwind's own colours, type sizes, fonts and radii), and
+`src/theme.test.ts` fails if a value differs or a variable is missing or extra. Do not
+add colours or sizes per screen; use the `space-*` spacing tokens, not Tailwind's
+numeric scale.
 
 Commands (fish, from `web/`):
 
