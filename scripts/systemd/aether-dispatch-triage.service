@@ -21,7 +21,8 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 ExecStartPre=/bin/sh -c 'test "$$(git -C %h/Projects/aether-dispatch branch --show-current)" = main && test -z "$$(git -C %h/Projects/aether-dispatch status --porcelain)"'
 # Then bring it up to date with merged code only; a non-fast-forward fails the run.
 ExecStartPre=/usr/bin/git -C %h/Projects/aether-dispatch pull --ff-only origin main
-ExecStart=/usr/bin/env uv run python -m dispatch run
+# --group dispatch: cryptography, for the signature check on the bot's issues (ADR-042).
+ExecStart=/usr/bin/env uv run --group dispatch python -m dispatch run
 # Reports and state it writes are private.
 UMask=0077
 NoNewPrivileges=yes

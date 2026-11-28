@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 # Constants, never read from the API or the environment (ADR-042 decision 6).
 REPOSITORY = "BoxDelta/aether"
 ROUTE = "claude"
+# The machine user that opens the bot's issues (ADR-041). Pinned in code for `verify` (#225).
+BOT_LOGIN = "boxdelta-dispatch"
 VERSION = "v2"
 DOMAIN = b"aether-proof-v2"
 PUBLIC_KEY_PATH = Path("/etc/aether-dispatch/proof.pub")

@@ -19,6 +19,13 @@ becomes a brief. The owner always merges.
     run.
 -   `uv run python -m dispatch triage [--issue 123]`: sort and print only.
     No briefs, no state, no Discord.
+-   `uv run --group dispatch python -m dispatch verify 123`: check the owner
+    signature on an issue the Discord bot opened (what `/work-on` runs; step
+    4d, ADR-042). It needs no token and no settings file: it reads the issue
+    from GitHub without credentials, checks the signature with the public
+    key from `/etc/aether-dispatch/`, and prints the verified title and task
+    text as one line of ASCII JSON. Exit 0 valid, 1 not valid, 2 could not
+    check.
 -   `uv run python -m dispatch eval tests/dispatch/fixtures/triage_set.yaml`:
     sort a fixed set of past issues and compare with the expected route.
     Exit code 1 if any issue misses.
@@ -122,6 +129,9 @@ Measured on 2026-11-27 (a one-line docs change, no push): Aider about
 25 s, the whole try about 40 s once the image exists.
 
 ## Owner signature (step 4d, ADR-042; the bot is not built yet)
+
+The timer's unit runs `uv run --group dispatch ...`, so `cryptography` is installed
+for the signature check.
 
 `dispatch/proof.py` holds the check for issues the Discord bot makes: an
 Ed25519 signature in the last line of the body, bound to the repository, the
