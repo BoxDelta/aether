@@ -31,8 +31,9 @@ runs in the dispatcher stack, outside this repository.
     ask about counts as cold). llama-swap's `ttl` (900 s) unloads it after the last request,
     dispatcher traffic included.
 
-- Check once on the host that reading `/running` does not reset llama-swap's
-  `ttl` (it should not; Aether never keeps the model warm).
+- Whether reading `/running` resets llama-swap's `ttl` is not yet confirmed
+  (`tests/local-model/README.md` §5): the dispatcher's 15-minute triage timer
+  keeps the model warm and hides it. Check with that timer stopped.
 
 ## Check
 
