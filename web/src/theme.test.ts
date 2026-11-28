@@ -45,7 +45,7 @@ describe("theme.css matches docs/design-system/tokens.json", () => {
   });
 
   it("declares exactly the tokens, once each, and nothing else", () => {
-    const declarations = [...themeCss.matchAll(/^\s*(--[a-z0-9-]+\*?):\s*([^;]+);/gm)];
+    const declarations = [...themeCss.matchAll(/(?:^|[;{\s])(--[A-Za-z0-9_-]+\*?)\s*:\s*([^;]+);/g)];
     const names = declarations.map((m) => String(m[1]));
     expect(new Set(names).size, "a variable is declared twice").toBe(names.length);
 
