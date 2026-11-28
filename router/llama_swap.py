@@ -188,6 +188,7 @@ class LlamaSwapProvider(Provider):
             try:
                 response = await self._client.post(f"{self._origin}/v1/chat/completions", json=body)
             except httpx.TimeoutException as exc:
+                self._forget_positive_answers()
                 raise ProviderTimeout(self.name, "llama-swap did not respond in time") from exc
             except httpx.TransportError as exc:
                 self._forget_positive_answers()
@@ -205,9 +206,11 @@ class LlamaSwapProvider(Provider):
             choice = data["choices"][0]
             content = choice["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
+            self._forget_positive_answers()
             raise ProviderBadResponse(self.name, "response is not a chat completion") from exc
         if not isinstance(content, str) or not content.strip():
             # Empty content is what a thinking model returns when thinking was not off.
+            self._forget_positive_answers()
             raise ProviderBadResponse(self.name, "response has empty content")
         usage = data.get("usage") if isinstance(data, dict) else None
         usage = usage if isinstance(usage, dict) else {}

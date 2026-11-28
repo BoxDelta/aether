@@ -848,3 +848,68 @@ def test_routing_to_the_cloud_for_another_reason_never_reads_running(identity: I
     asyncio.run(r.handle(request(), RouteOptions(allow_cloud=True, override="claude")))
 
     assert rec.requests == []
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ConnectError("down"),
+        httpx.ReadTimeout("slow"),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json=completion("")),
+    ],
+)
+def test_every_kind_of_failed_chat_forgets_the_positive_answers(
+    failure: httpx.Response | Exception,
+) -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/completions"):
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return running("ready")(req)
+
+    p, rec, _ = clocked(handler)
+    assert asyncio.run(p.is_loaded()) and asyncio.run(p.check_available())
+
+    with pytest.raises((ProviderUnavailable, ProviderTimeout, ProviderBadResponse)):
+        generate(p, request())
+    assert asyncio.run(p.is_loaded()) and asyncio.run(p.check_available())
+
+    assert _paths(rec).count("/running") == 2 and _paths(rec).count("/v1/models") == 2
+
+
+def test_routing_reads_running_when_free_vram_is_unknown(identity: Identity) -> None:
+    from tests.fakes import FakeProvider
+
+    p, rec = provider(running("ready"))
+    r = Router(
+        [p, FakeProvider("claude", "cloud")],
+        identity,
+        secret_check=CHECK,
+        probe=lambda: snapshot(None),
+    )
+
+    out = asyncio.run(r.handle(request(), RouteOptions(allow_cloud=True)))
+
+    assert out.decision.provider == PROVIDER_NAME  # loaded, so no VRAM needed
+    assert [r.url.path for r in rec.requests].count("/running") == 1
+
+
+def test_routing_does_not_read_running_when_llama_swap_is_not_the_target(
+    identity: Identity,
+) -> None:
+    from tests.fakes import FakeProvider
+
+    p, rec = provider(running("ready"), url="http://192.168.1.20:9292")  # untrusted
+    r = Router(
+        [p, FakeProvider("claude", "cloud")],
+        identity,
+        secret_check=CHECK,
+        probe=_probe(1131),
+    )
+
+    with pytest.raises(NoRoute):  # no allow_cloud: never eligible
+        asyncio.run(r.handle(request(), RouteOptions()))
+
+    assert rec.requests == []
