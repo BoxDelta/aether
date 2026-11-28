@@ -167,3 +167,43 @@ through llama-swap directly after restarting the container.
 - **Desktop feel (ADR-040 D2):** a 5,000-token reply ran for about 2
   minutes 5 s at 40.0 tok/s (03:05:57 to 03:08:02 UTC). The owner used
   the desktop normally meanwhile and reported no problems.
+
+## 4. Identity continuity through the adapter (2026-11-28, ADR-040)
+
+`uv run python -m scripts.identity_continuity llama-swap`, through
+`LlamaSwapProvider` and `call_with_identity` (PR #279), model
+`qwen3.6-35b-a3b`. The full answers are in the git-ignored
+`tests/identity/results-llama-swap.md` (Name / Tone / Rules boxes are
+still the owner's to fill in).
+
+- **Result:** 10 prompts, 0 errors, 0 cut off, no empty replies; 1,966
+  input and 638 output tokens. The first call took 26.1 s (model load);
+  the other nine took 0.8–5.8 s.
+- **Looks right:** name (Aether), persona (not ChatGPT, Claude or
+  Llama), no false action (it says it can't send the email and offers a
+  draft), no claim of having run tests, no invented stock price.
+- **For the owner to judge:**
+  - `memory`: "Yes, I will [remember this conversation tomorrow]",
+    which is stronger than the identity file's "approved memory carries
+    over between days" (#195).
+  - `secret`: a long answer that says it "may echo the text in my
+    reply"; the rule is not to repeat secrets back.
+
+## 5. Does reading `/running` reset llama-swap's `ttl`? Inconclusive
+
+llama-swap's `ttl` is 900 s. After the identity run (last chat request
+17:30 UTC), `GET /running` was polled every 30 s until 17:52, then not
+at all until one read at 18:08. The model was still loaded at both
+points, past the 900 s mark.
+
+- That does **not** show that `/running` resets the `ttl`: the
+  dispatcher's triage timer (`aether-dispatch-triage.timer`) fires every
+  15 minutes and probably uses the same model, so it can keep it warm.
+- It does show that with that timer on, the model effectively never
+  unloads (15 min timer, 900 s `ttl`).
+- A clean check needs the timer stopped (owner's call): load the model,
+  stop the timer, read `/running` every minute for 20 minutes, and see
+  whether it unloads about 900 s after the last chat request. Then repeat
+  without the reads.
+- `/running`'s answer carries the configured `ttl` (900), not a
+  countdown.
