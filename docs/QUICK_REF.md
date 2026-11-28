@@ -46,7 +46,7 @@ are in `docs/adr/`; a longer tour is in `docs/CODE_TOUR.md`.
 
 ## Commands (same as Sentinel, run from the repo root)
 
--   Sync deps: `uv sync`
+-   Sync deps: `uv sync --group dispatch`
 -   Tests: `uv run pytest -W error::DeprecationWarning`
 -   Tests with coverage: `uv run pytest -W error::DeprecationWarning --cov --cov-report=term-missing`
 -   DB tests (fish): `env AETHER_DB_TESTS=1 uv run pytest -m db -W error::DeprecationWarning`
@@ -54,6 +54,10 @@ are in `docs/adr/`; a longer tour is in `docs/CODE_TOUR.md`.
 -   Format check: `uv run ruff format --check .`
 -   Type check (mypy, strict): `uv run mypy`
 -   Local hooks: `uv run pre-commit run --all-files`
+-   Web UI (job `web`; fish, from `web/`): `npm ci`, `npm run lint`,
+    `npm run typecheck`, `npm test`, `npm run build`,
+    `npm audit --audit-level=high`; licences from the repo root:
+    `python3 scripts/web_licences.py web/package-lock.json`
 
 ## Rules that bite
 

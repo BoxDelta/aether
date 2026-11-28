@@ -76,3 +76,23 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: "docker"
+
+  # The web UI's npm packages (ADR-034, #282; docs/web-dependencies.md). Versions must be at
+  # least two weeks old, so the cooldown is 14 days here (7 for the rest). Security updates
+  # are not delayed. Install scripts stay off (web/.npmrc). TypeScript 7 waits until
+  # typescript-eslint supports it (it supports TypeScript below 6.1 today).
+  - package-ecosystem: "npm"
+    directory: "/web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 14
+    groups:
+      web-minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "web"
