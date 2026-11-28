@@ -12,8 +12,17 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from dispatch import __main__ as cli
 from dispatch import brief, classify, github, local, proof, state
+from dispatch.config import load_settings
 from dispatch.github import Issue
-from tests.dispatch.helpers import BOT, OWNER, FakeGitHub, issue_json, labeled, make_settings
+from tests.dispatch.helpers import (
+    BOT,
+    OWNER,
+    FakeGitHub,
+    issue_json,
+    labeled,
+    make_settings,
+    write_env,
+)
 from tests.dispatch.test_local_step import FakeWorker, FakeWriter
 
 KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
@@ -87,6 +96,27 @@ def test_a_proof_line_on_the_owners_own_issue_changes_nothing(tmp_path: Path) ->
     with fake.client(settings) as gh:
         result = github.check_trust(gh, settings, issue, TRUST)
     assert result == github.TrustCheck(False, "dispatch:auto not added by the owner")
+
+
+def test_a_pull_request_item_is_refused_even_if_it_were_signed(tmp_path: Path) -> None:
+    result = trust(replace(signed_issue(), is_pull_request=True), tmp_path)
+    assert not result.ok and "pull request" in result.reason
+
+
+@pytest.mark.parametrize(
+    ("owner", "repo"), [("someone", "aether"), ("BoxDelta", "fork"), ("boxdelta", "aether")]
+)
+def test_the_signature_counts_only_for_this_repository(
+    tmp_path: Path, owner: str, repo: str
+) -> None:
+    settings = load_settings(
+        write_env(tmp_path / "other.env", DISPATCH_OWNER=owner, DISPATCH_REPO=repo)
+    )
+    with FakeGitHub(issues=[]).client(settings) as gh:
+        result = github.check_trust(gh, settings, signed_issue(), TRUST)
+    assert result == github.TrustCheck(
+        False, "bot issue without a valid signature: another repository"
+    )
 
 
 def test_another_key_is_refused(tmp_path: Path) -> None:

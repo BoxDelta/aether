@@ -42,6 +42,9 @@ class Issue:
     body: str
     author: str
     labels: tuple[str, ...]
+    # The issues API lists pull requests too; ``_to_issue`` drops them, so this is False for
+    # every Issue it builds. Kept on the object so the signature check never assumes it.
+    is_pull_request: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,12 +283,17 @@ def check_signature(
     """An issue the machine user opened counts as the owner's only with a valid Ed25519
     signature (ADR-042). Checked on the very issue object the caller will use, so what is
     verified is what is acted on. Its labels, and who added them, do not matter."""
+    repository = f"{settings.dispatch_owner}/{settings.dispatch_repo}"
+    if repository != proof.REPOSITORY:
+        # The signature is bound to this repository (a constant); never accept it elsewhere.
+        return TrustCheck(False, "bot issue without a valid signature: another repository")
     resolved = signature_trust(settings) if trust is None else trust
     if isinstance(resolved, str):
         return TrustCheck(False, f"bot issue without a valid signature: {resolved}")
-    result = proof.verify(
-        proof.IssueView(issue.number, issue.title, issue.body, issue.author, False), resolved
+    view = proof.IssueView(
+        issue.number, issue.title, issue.body, issue.author, issue.is_pull_request
     )
+    result = proof.verify(view, resolved)
     if not result.ok:
         return TrustCheck(False, f"bot issue without a valid signature: {result.reason}")
     return TrustCheck(True, "signed by the owner's bot (claude route only)", signed=True)

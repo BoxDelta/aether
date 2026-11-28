@@ -22,8 +22,9 @@ of step 4b).
 > exception. An issue opened by `boxdelta-dispatch` counts as the owner's if,
 > and only if, it carries a valid Ed25519 signature made by the Discord bot,
 > bound to the repository and the issue number; its labels still never count.
-> This takes effect when the bot and `verify` are built; until then only the
-> owner's issues count.
+> The dispatcher's side is built (it fails closed without the root-owned public key
+> and owner ID files); nothing can sign until the bot is built, and `verify` and
+> `/work-on` follow.
 
 1.  **A dedicated machine user, `boxdelta-dispatch`**, invited as a
     collaborator (write role) on `BoxDelta/aether` only. Its pull requests
