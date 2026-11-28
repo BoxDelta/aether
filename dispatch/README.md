@@ -161,6 +161,28 @@ wheels for the project's Python 3.14 on x86_64 Linux), with `cffi` 2.1.1
 in `uv.lock` with hashes, and the Sentinel audit covers them
 (`pip-audit --all-groups`).
 
+## Discord bot core (step 4d, ADR-042; PR 4a, no Discord layer yet)
+
+`dispatch/bot/` is what the bot decides, without `discord.py` (the Discord layer, the
+`/task` command, the systemd unit and the setup runbook are PR 4b). It runs as its own Linux
+user (`aether-bot`) and imports only `dispatch`, the standard library, `httpx` and
+`cryptography` (a test checks it). It reads `/etc/aether-bot/bot.env` and `proof.key`, which
+must be regular files owned by that user, mode 600, with no symlinks.
+
+For a `/task` from the owner (numeric guild, channel and user IDs checked, no bots, no DMs;
+anyone else is ignored silently, with nothing logged), `core.Bot.handle`:
+
+1.  refuses a repeated interaction, more than 5 tasks an hour, or input that
+    `proof.check_input` rejects (fixed replies; the text typed is never repeated);
+2.  creates the issue (title and text only, unsigned: the dispatcher skips it),
+3.  edits its body once to add the signed proof line,
+4.  adds `dispatch:auto` and `dispatch:claude-only`, and replies `#<n> created.`
+
+The GitHub client (`bot/github.py`) can only do those three things, in that order, on an
+issue it made itself; anything else is refused before it is sent, and a token that is not
+the machine user's stops it at the first call. That binds only the honest bot: a stolen
+token can do more (ADR-042 Limits), but still cannot sign.
+
 ## Discord posts
 
 The only messages are `#<n> brief ready` and `#<n> local PR #<p> opened`:
