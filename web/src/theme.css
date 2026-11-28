@@ -1,0 +1,81 @@
+/* Generated from docs/design-system/tokens.json (owner-approved, 2026-11-28).
+   Do not hand-edit values: src/theme.test.ts fails if this file and the tokens differ. */
+@theme {
+  /* Colour: dark is the only theme for v1. */
+  --color-surface-0: #0B0C0E;
+  --color-surface-1: #0E0F12;
+  --color-surface-2: #131418;
+  --color-surface-3: #1A1C22;
+  --color-surface-selected: #1C1F27;
+  --color-border: #24262C;
+  --color-border-strong: #2C2F36;
+  --color-text: #E8E9EC;
+  --color-text-secondary: #C4C7CE;
+  --color-text-muted: #9A9DA6;
+  --color-text-dim: #8B8F99;
+  --color-accent: #7B93FF;
+  --color-accent-ink: #0B0C14;
+  --color-accent-text: #A9B8FF;
+  --color-accent-soft: #12151F;
+  --color-accent-border: #2E3550;
+  --color-link: #9FB0FF;
+  --color-ok: #3FB97A;
+  --color-warn: #E8A23A;
+  --color-warn-text: #F2BE6A;
+  --color-warn-soft: #2A1F0E;
+  --color-danger: #F08A88;
+  --color-danger-border: #4A2A2A;
+
+  /* Type */
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --text-display: 30px;
+  --text-display--line-height: 36px;
+  --text-display--font-weight: 600;
+  --text-page-title: 18px;
+  --text-page-title--line-height: 24px;
+  --text-page-title--font-weight: 600;
+  --text-card-title: 15px;
+  --text-card-title--line-height: 22px;
+  --text-card-title--font-weight: 600;
+  --text-chat: 15px;
+  --text-chat--line-height: 26px;
+  --text-chat--font-weight: 400;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-body--font-weight: 400;
+  --text-small: 13px;
+  --text-small--line-height: 20px;
+  --text-small--font-weight: 400;
+  --text-label: 11px;
+  --text-label--line-height: 16px;
+  --text-label--font-weight: 600;
+  --text-mono: 12px;
+  --text-mono--line-height: 18px;
+  --text-mono--font-weight: 400;
+  --text-mono-meta: 11px;
+  --text-mono-meta--line-height: 16px;
+  --text-mono-meta--font-weight: 400;
+
+  /* Spacing */
+  --spacing-space-1: 4px;
+  --spacing-space-2: 8px;
+  --spacing-space-3: 12px;
+  --spacing-space-4: 16px;
+  --spacing-space-5: 20px;
+  --spacing-space-6: 24px;
+  --spacing-space-7: 28px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Sizes */
+  --spacing-sidebar-width: 232px;
+  --spacing-chat-width: 720px;
+  --spacing-control-height: 36px;
+  --spacing-touch-target: 44px;
+  --spacing-phone-tabbar-height: 64px;
+}
