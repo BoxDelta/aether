@@ -259,6 +259,10 @@ def test_issue_61_rule_leaves_ordinary_text(text: str) -> None:
         "core/CLAUDE.md",
         "web/CLAUDE.local.md",
         ".mcp.json",
+        "web/eslint.config.js",
+        "web/tsconfig.json",
+        "web/vite.config.ts",
+        "web/vitest.config.ts",
     ],
 )
 def test_guarded_names_anywhere(path: str) -> None:

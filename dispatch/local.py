@@ -74,12 +74,13 @@ IMAGE_INPUTS = (
 # linked because web/ imports docs/design-system/tokens.json. The staged lock files
 # must equal the ones the image was built from, else the run fails (rebuild first).
 WEB_COMMAND = (
-    "cd /src/web && sha256sum --check --quiet /deps/web.sha256 "
+    "rm -rf /tmp/.npmrc /tmp/.config && cd /src/web "
+    "&& sha256sum --check --quiet /deps/web.sha256 "
     "&& rm -rf /tmp/w && mkdir /tmp/w && cp -r /src/web /tmp/w/web "
     "&& ln -s /src/docs /tmp/w/docs && mkdir /tmp/w/web/node_modules "
     "&& ln -s /deps/web/node_modules/* /deps/web/node_modules/.bin /tmp/w/web/node_modules/ "
     "&& cd /tmp/w/web "
-    "&& npm run lint && npm run typecheck && npm test && npm run build"
+    "&& npm run lint && npm run typecheck && npm test -- --maxWorkers=2 && npm run build"
 )
 
 Kind = Literal["opened", "blocked", "failed"]
@@ -557,7 +558,10 @@ class LocalPath:
                 export = self.export(work, scratch)
                 if not self.no_secrets(export):
                     return Outcome("blocked", "gitleaks found a possible secret")
-                self.tests(export, web=any(f.startswith("web/") for f in check.files))
+                self.tests(
+                    export,
+                    web=any(f.startswith("web/") for f in check.files),
+                )
                 self.publish(issue, work, branch)
             return Outcome("opened", check.reason, open_pr(branch))
         except LocalError as exc:
