@@ -96,3 +96,32 @@ def test_the_script_exit_codes(tmp_path: Path) -> None:
     broken = tmp_path / "broken.json"
     broken.write_text("{not json")
     assert run(broken).returncode == 2
+
+
+def test_lookalike_names_do_not_get_the_narrow_licences() -> None:
+    names = {
+        "lightningcss-evil": "MPL-2.0",
+        "lightningcss-linux": "MPL-2.0",
+        "lightningcss-plan9-x64": "MPL-2.0",
+        "@fontsource__inter-anything": "OFL-1.1",
+        "caniuse-lite-x": "CC-BY-4.0",
+    }
+    result = web_licences.problems(lock(**names))
+    assert len(result) == len(names)
+
+
+def test_the_real_platform_builds_pass() -> None:
+    names = [
+        "lightningcss-linux-x64-gnu",
+        "lightningcss-linux-arm-gnueabihf",
+        "lightningcss-win32-x64-msvc",
+        "lightningcss-darwin-arm64",
+        "lightningcss-freebsd-x64",
+        "lightningcss-android-arm64",
+    ]
+    assert web_licences.problems(lock(**{n: "MPL-2.0" for n in names})) == []
+
+
+def test_a_non_object_lockfile_entry_is_a_problem() -> None:
+    odd: dict[str, object] = {"packages": {"": {}, "node_modules/weird": "not an object"}}
+    assert web_licences.problems(odd) == ["weird: the lockfile entry is not an object"]

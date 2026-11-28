@@ -30,7 +30,7 @@ def commands() -> list[str]:
 def test_the_web_job_runs_every_check() -> None:
     joined = "\n".join(commands())
     for needed in (
-        "npm ci",
+        "npm ci --ignore-scripts",
         "npm run lint",
         "npm run typecheck",
         "npm test",
@@ -49,15 +49,18 @@ def test_no_web_step_can_pass_on_error() -> None:
         assert "|| true" not in str(step.get("run", "")), step.get("name")
 
 
-def test_every_web_check_waits_for_the_web_app() -> None:
-    for step in web_steps():
-        if "run" in step and step.get("id") != "web":
-            assert step.get("if") == "steps.web.outputs.present == 'true'", step.get("name")
+def test_nothing_skips_the_web_checks() -> None:
+    """No presence gate: a pull request that deletes web/ must fail the job, not pass it."""
+    job = load(".github/workflows/sentinel.yml")["jobs"]["web"]
+    assert "if" not in job
+    for step in job["steps"]:
+        assert "if" not in step, step.get("name")
+        assert "id" not in step, step.get("name")
 
 
 def test_install_comes_first_and_uses_the_lockfile() -> None:
     names = [str(step["run"]) for step in web_steps() if str(step.get("run", "")).startswith("npm")]
-    assert names[0] == "npm ci"
+    assert names[0] == "npm ci --ignore-scripts"
     assert not any("npm install" in c for c in commands())
 
 
@@ -79,3 +82,21 @@ def test_dependabot_covers_the_web_app_with_a_14_day_cooldown() -> None:
     assert entry["groups"]["web-minor-and-patch"]["update-types"] == ["minor", "patch"]
     ignored = {i["dependency-name"]: i["update-types"] for i in entry["ignore"]}
     assert ignored["typescript"] == ["version-update:semver-major"]
+
+
+def test_install_scripts_are_off_in_the_workflow_and_in_the_project() -> None:
+    """The control must not live only in a file a pull request can edit quietly."""
+    assert "ignore-scripts=true" in (REPO / "web/.npmrc").read_text().splitlines()
+    assert any(c == "npm ci --ignore-scripts" for c in commands())
+
+
+def test_the_web_scripts_are_the_real_checks() -> None:
+    """`"lint": "true"` would make ESLint pass while checking nothing."""
+    import json
+
+    scripts = json.loads((REPO / "web/package.json").read_text())["scripts"]
+    assert scripts["lint"] == "eslint ."
+    assert scripts["typecheck"] == "tsc --noEmit"
+    assert scripts["test"] == "vitest run"
+    assert scripts["build"] == "tsc --noEmit && vite build"
+    assert not any(name.startswith(("pre", "post")) for name in scripts)

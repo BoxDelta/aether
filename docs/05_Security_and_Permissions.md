@@ -785,9 +785,12 @@ tag, branch or short-SHA reference.
 **The web UI's npm tree** (`web/package-lock.json`, reviewed in
 `docs/web-dependencies.md`, #240). Versions are pinned exactly, at least two
 weeks old, and install scripts are off (`web/.npmrc`). Sentinel's `web` job
-(#243) installs with `npm ci` and fails the pull request on an ESLint, `tsc`,
-Vitest or build error, on `npm audit --audit-level=high`, and on any package
-whose licence is not on the allowed list (`scripts/web_licences.py`).
+(#243) installs with `npm ci --ignore-scripts` and fails the job on an ESLint,
+`tsc`, Vitest or build error, on `npm audit --audit-level=high`, and on any
+package whose licence is not on the allowed list (`scripts/web_licences.py`).
+It has no "skip if the web app is missing" gate. It is not a required check of the
+`checks` ruleset yet, so it blocks `safemerge` (which waits for every check) but
+not GitHub's own merge button; adding it there is the owner's setting.
 Dependabot's `npm` entry (#282) proposes updates weekly, grouped, with a
 14-day cooldown (security updates are not delayed). Moderate audit findings
 do not fail the job; they are listed in `docs/web-dependencies.md`.
