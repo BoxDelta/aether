@@ -23,6 +23,7 @@ def test_list_matches_adr_030() -> None:
         "docker-compose.yml", "compose.vault.yaml", "scripts/systemd/",
         "scripts/restore_check.sql", "scripts/aether-vault.fish",
         "scripts/identity_continuity.py", "scripts/dispatch_set_token.py",
+        "web/package.json", "web/package-lock.json", "web/.npmrc", "docs/web-dependencies.md",
         "tests/test_workflow_pins.py",
         "docs/runbooks/db-app-role.md", "docs/runbooks/db-backup-restore.md",
         "docs/runbooks/encrypted-volume.md", "SECURITY.md", "LICENSE", "NOTICE",

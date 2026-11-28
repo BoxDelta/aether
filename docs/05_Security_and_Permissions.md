@@ -780,6 +780,14 @@ can't change what runs. Dependabot's `github-actions` entry updates the
 SHA and the comment together. `tests/test_workflow_pins.py` fails on any
 tag, branch or short-SHA reference.
 
+**The web UI's npm tree** (`web/package-lock.json`, reviewed in
+`docs/web-dependencies.md`, #240) is an accepted gap for now: it is covered
+by Dependabot alerts (a repository setting) and a manual
+`npm audit --audit-level=high`, but there is no Sentinel audit job yet (#243)
+and no Dependabot version-update entry for npm (#282). Versions are pinned
+exactly, at least two weeks old, and install scripts are off
+(`web/.npmrc`).
+
 **Known-vulnerability scan in Sentinel (#61).** On every push and PR, the
 `checks` job exports every locked package from `uv.lock` (runtime and dev)
 and checks it with `pip-audit`, which itself comes from the lockfile. Any

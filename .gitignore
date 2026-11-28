@@ -26,3 +26,6 @@ tests/identity/results-*.md
 .dispatch/run.lock
 .dispatch/notify.lock
 .dispatch/.state-*.tmp
+
+# Web UI build output (docs/08 step 3, ADR-034): static files, built by `npm run build` in web/.
+web/dist/
