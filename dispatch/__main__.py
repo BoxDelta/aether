@@ -108,7 +108,10 @@ def sort_issues(
         if not trust.ok:
             out.append(Sorted(Row(issue.number, "-", "trust", trust.reason), None, None))
             continue
-        decision = _sort_one(gh, settings, triage, issue)
+        if trust.signed:  # the bot's signed issue: the claude route only (ADR-042)
+            decision = classify.Decision("claude", "label", trust.reason)
+        else:
+            decision = _sort_one(gh, settings, triage, issue)
         row = Row(issue.number, decision.route, decision.step, decision.reason)
         out.append(Sorted(row, issue, decision))
     return out
@@ -279,8 +282,9 @@ class LocalStep:
                 st.local.discard(number)
                 state.save(st, self.run.state_file)
                 continue
-            if not github.check_trust(self.gh, settings, issue).ok:
-                continue  # checked again next run
+            trust = github.check_trust(self.gh, settings, issue)
+            if not trust.ok or trust.signed:
+                continue  # checked again next run; a signed bot issue never goes local (ADR-042)
             recheck = _sort_one(self.gh, settings, _local_again, issue)
             if recheck.route != "local":
                 self.to_brief(st, issue, recheck)

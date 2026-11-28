@@ -49,7 +49,8 @@ the dispatcher's credentials.
 Discord is not end-to-end encrypted. The webhook URL
 is a credential, kept in `~/.config/aether-dispatch/dispatch.env`.
 
-Step 4d, the Discord bot (ADR-042, Accepted; not built yet), will make
+Step 4d, the Discord bot (ADR-042, Accepted; the bot is not built yet, the
+dispatcher's signature check is), will make
 Discord a control channel into this PC: the owner's `/task` command in
 `#aether-dispatch` creates an issue. Planned rules: the bot is a separate
 process with an outbound gateway connection only and **no listening

@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 
+from dispatch import proof
 from dispatch.config import DispatchSettings
 
 API_HOST = "api.github.com"
@@ -41,12 +42,18 @@ class Issue:
     body: str
     author: str
     labels: tuple[str, ...]
+    # The issues API lists pull requests too; ``_to_issue`` drops them, so this is False for
+    # every Issue it builds. Kept on the object so the signature check never assumes it.
+    is_pull_request: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class TrustCheck:
     ok: bool
     reason: str
+    # True for an issue the Discord bot made and signed (ADR-042): it counts as the owner's
+    # for the claude route only, never for the local path.
+    signed: bool = False
 
 
 def _refuse_writes(request: httpx.Request) -> None:
@@ -258,8 +265,56 @@ def check_token_identity(client: httpx.Client, settings: DispatchSettings) -> To
     return TokenIdentity(True, "machine user token", expires)
 
 
-def check_trust(client: httpx.Client, settings: DispatchSettings, issue: Issue) -> TrustCheck:
-    """Both ADR-030 checks: opened by the owner and ``dispatch:auto`` added by the owner."""
+def signature_trust(settings: DispatchSettings) -> proof.Trust | str:
+    """What the signature check trusts: the bot's login, the public key and the owner's
+    Discord ID, from the root-owned files at fixed paths (ADR-042). Or why it can't."""
+    key = proof.load_public_key()
+    if isinstance(key, str):
+        return key
+    owner_id = proof.load_owner_id()
+    if owner_id is None:
+        return "the owner id file is missing or not trusted"
+    return proof.Trust(settings.dispatch_bot_login, key, owner_id)
+
+
+def check_signature(
+    issue: Issue, settings: DispatchSettings, trust: proof.Trust | str | None = None
+) -> TrustCheck:
+    """An issue the machine user opened counts as the owner's only with a valid Ed25519
+    signature (ADR-042). Checked on the very issue object the caller will use, so what is
+    verified is what is acted on. Its labels, and who added them, do not matter."""
+    repository = f"{settings.dispatch_owner}/{settings.dispatch_repo}"
+    if repository != proof.REPOSITORY:
+        # The signature is bound to this repository (a constant); never accept it elsewhere.
+        return TrustCheck(False, "bot issue without a valid signature: another repository")
+    resolved = signature_trust(settings) if trust is None else trust
+    if isinstance(resolved, str):
+        return TrustCheck(False, f"bot issue without a valid signature: {resolved}")
+    view = proof.IssueView(
+        issue.number, issue.title, issue.body, issue.author, issue.is_pull_request
+    )
+    result = proof.verify(view, resolved)
+    if not result.ok:
+        return TrustCheck(False, f"bot issue without a valid signature: {result.reason}")
+    return TrustCheck(True, "signed by the owner's bot (claude route only)", signed=True)
+
+
+def check_trust(
+    client: httpx.Client,
+    settings: DispatchSettings,
+    issue: Issue,
+    signature: proof.Trust | str | None = None,
+) -> TrustCheck:
+    """Both ADR-030 checks: opened by the owner and ``dispatch:auto`` added by the owner.
+    Or, for an issue the bot opened, a valid signature (ADR-042); ``signature`` is for tests."""
+    if issue.author == settings.dispatch_bot_login:
+        return check_signature(issue, settings, signature)
+    return _check_owner_trust(client, settings, issue)
+
+
+def _check_owner_trust(
+    client: httpx.Client, settings: DispatchSettings, issue: Issue
+) -> TrustCheck:
     author = check_author(issue, settings)
     if not author.ok:
         return author
