@@ -26,6 +26,8 @@ Rules this adapter keeps (each has a test):
 
 import asyncio
 import logging
+import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -55,6 +57,10 @@ PROVIDER_NAME = "llama-swap"
 CONNECT_TIMEOUT_S = 5.0
 AVAILABILITY_TIMEOUT_S = 2.0
 RUNNING_TIMEOUT_S = 1.0
+# A positive answer is reused for this long, so a readiness check or a burst of
+# requests doesn't hit llama-swap each time: reading /running appears to reset its
+# idle ttl (tests/local-model/README.md §5). Negative answers are never cached.
+POSITIVE_CACHE_S = 60.0
 
 # LiteLLM's default port. Pointing the URL at it would put prompts in its logs.
 LITELLM_PORTS = frozenset({4000})
@@ -86,6 +92,7 @@ class LlamaSwapProvider(Provider):
         memory_max_records: int | None = None,
         memory_max_chars: int | None = None,
         vram_mib: int = 5200,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         category = classify_host(url)
         # Loopback only (ADR-040): unlike Ollama, a private-LAN address is not trusted.
@@ -129,6 +136,9 @@ class LlamaSwapProvider(Provider):
                 "llama-swap directly: LiteLLM and Langfuse log full prompts.",
             )
         self._origin = origin
+        self._clock = clock
+        self._loaded_until = 0.0  # a recent 'loaded' answer is good until then
+        self._available_until = 0.0
         self.vram_bytes = vram_mib * 1024 * 1024  # what a cold start needs free (ADR-040)
         headers = {"Authorization": f"Bearer {api_key.get_secret_value()}"} if api_key else {}
         client_kwargs: dict[str, Any] = {
@@ -178,12 +188,15 @@ class LlamaSwapProvider(Provider):
             try:
                 response = await self._client.post(f"{self._origin}/v1/chat/completions", json=body)
             except httpx.TimeoutException as exc:
+                self._forget_positive_answers()
                 raise ProviderTimeout(self.name, "llama-swap did not respond in time") from exc
             except httpx.TransportError as exc:
+                self._forget_positive_answers()
                 raise ProviderUnavailable(
                     self.name, f"cannot reach llama-swap ({type(exc).__name__})"
                 ) from exc
         if response.status_code != httpx.codes.OK:
+            self._forget_positive_answers()
             raise _map_status(response.status_code, model)
         return self._to_response(response, model)
 
@@ -193,9 +206,11 @@ class LlamaSwapProvider(Provider):
             choice = data["choices"][0]
             content = choice["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
+            self._forget_positive_answers()
             raise ProviderBadResponse(self.name, "response is not a chat completion") from exc
         if not isinstance(content, str) or not content.strip():
             # Empty content is what a thinking model returns when thinking was not off.
+            self._forget_positive_answers()
             raise ProviderBadResponse(self.name, "response has empty content")
         usage = data.get("usage") if isinstance(data, dict) else None
         usage = usage if isinstance(usage, dict) else {}
@@ -218,24 +233,34 @@ class LlamaSwapProvider(Provider):
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    def _forget_positive_answers(self) -> None:
+        self._loaded_until = 0.0
+        self._available_until = 0.0
+
     async def is_loaded(self) -> bool:
         """True only if llama-swap itself reports the default model as ready
         (``GET /running``, which never loads a model). Same client, so the same
         host, no redirects, no proxies and the same key. Any failure, a slow answer,
         or an answer we don't understand means "not loaded": the cold-start check
-        then needs the VRAM first (ADR-040). Never raises."""
+        then needs the VRAM first (ADR-040). A "loaded" answer is reused for
+        ``POSITIVE_CACHE_S``. Never raises."""
+        if self._clock() < self._loaded_until:
+            return True
         try:
             async with asyncio.timeout(RUNNING_TIMEOUT_S):
                 response = await self._client.get(f"{self._origin}/running")
             if response.status_code != httpx.codes.OK:
                 return False
             entries = response.json()["running"]
-            return any(
+            loaded = any(
                 isinstance(e, dict)
                 and e.get("model") == self.info.default_model
                 and e.get("state") == "ready"
                 for e in entries
             )
+            if loaded:
+                self._loaded_until = self._clock() + POSITIVE_CACHE_S
+            return loaded
         except Exception as exc:
             logger.debug("llama-swap running state unknown", extra={"reason": type(exc).__name__})
             return False
@@ -244,7 +269,10 @@ class LlamaSwapProvider(Provider):
         """True if llama-swap answers and lists the default model. Never raises.
 
         Lists models only (``GET /v1/models``); that never loads the model, so a
-        readiness or routing check can't wake the GPU (ADR-040)."""
+        readiness or routing check can't wake the GPU (ADR-040). A "yes" is reused
+        for ``POSITIVE_CACHE_S``; a failed request clears it."""
+        if self._clock() < self._available_until:
+            return True
         try:
             async with asyncio.timeout(AVAILABILITY_TIMEOUT_S):
                 response = await self._client.get(f"{self._origin}/v1/models")
@@ -258,7 +286,9 @@ class LlamaSwapProvider(Provider):
             logger.debug("llama-swap unavailable", extra={"reason": type(exc).__name__})
             return False
         present = self.info.default_model in ids
-        if not present:
+        if present:
+            self._available_until = self._clock() + POSITIVE_CACHE_S
+        else:
             logger.debug("llama-swap does not list the default model")
         return present
 

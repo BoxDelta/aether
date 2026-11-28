@@ -569,7 +569,15 @@ differences:
     exists, so a default (local-only) request has no route.
 -   Loaded or cold: decided by llama-swap itself, from `GET /running`
     (the configured host, loopback when trusted; the same client rules, 1 s
-    timeout; it never loads a model).
+    timeout; it never loads a model). Reading it appears to reset llama-swap's
+    idle `ttl` (tests/local-model/README.md §5), so Core reads it only for a
+    request that would go to llama-swap and only when free VRAM alone doesn't
+    already cover a cold start, and reuses a positive answer (and the
+    `/v1/models` one) for 60 s; negative answers are never cached, and any failed
+    chat (connection error, timeout, error status or unusable reply) clears
+    them. So `/ready` can show llama-swap `ok` for up to 60 s after it goes
+    down, and a stale "loaded" can skip the cold-start VRAM check for up to
+    60 s if something else unloads the model in that window.
     NVML supplies free VRAM only. If `/running` can't be reached, is slow,
     or isn't understood, the model counts as cold. A loaded model needs no
     new VRAM, so the 1.5 GiB reserve is not checked for a request to it

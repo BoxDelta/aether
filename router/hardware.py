@@ -207,7 +207,7 @@ def has_local_headroom(
                 f"{model_bytes // MIB} MiB plus reserve {min_free_vram_bytes // MIB} MiB",
             )
         return Headroom(
-            True, f"model not loaded: free VRAM {free_mib} MiB meets {needed // MIB} MiB needed"
+            True, f"free VRAM {free_mib} MiB covers a cold start ({needed // MIB} MiB needed)"
         )
     need_mib = min_free_vram_bytes // MIB
     if free < min_free_vram_bytes:
