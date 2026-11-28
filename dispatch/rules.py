@@ -47,6 +47,7 @@ ALWAYS_CLAUDE_PATHS: tuple[str, ...] = (
     "scripts/aether-vault.fish",
     "scripts/identity_continuity.py",
     "scripts/dispatch_set_token.py",
+    "scripts/web_licences.py",
     "web/package.json",
     "web/package-lock.json",
     "web/.npmrc",

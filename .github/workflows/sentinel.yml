@@ -72,3 +72,43 @@ jobs:
           docker compose up -d --wait --wait-timeout 120 postgres
           uv run alembic upgrade head
           AETHER_DB_TESTS=1 uv run pytest -m db -W error::DeprecationWarning
+
+  # The web UI (docs/08 step 3, ADR-034, #243). Every step fails the job on error: npm ci,
+  # ESLint, tsc, Vitest, the production build, npm audit (high and above) and the licence
+  # check. There is no "skip if web/ is missing" gate: deleting the web app fails the job
+  # instead of passing it. Install scripts are off here, in this file (not only in
+  # web/.npmrc, which a pull request can edit), and versions come from the lockfile.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Install from the lockfile (npm ci, no install scripts)
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: ESLint
+        working-directory: web
+        run: npm run lint
+      - name: Type check (tsc)
+        working-directory: web
+        run: npm run typecheck
+      - name: Tests (Vitest)
+        working-directory: web
+        run: npm test
+      - name: Production build
+        working-directory: web
+        run: npm run build
+      # Known-vulnerability scan of every locked npm package. Fails on a high or critical
+      # finding; moderate ones are listed in docs/web-dependencies.md.
+      - name: Dependency audit (npm audit, high)
+        working-directory: web
+        run: npm audit --audit-level=high
+      # Fails on any package whose licence is not on the allowed list (docs/web-dependencies.md).
+      - name: Licence check
+        run: python3 scripts/web_licences.py web/package-lock.json

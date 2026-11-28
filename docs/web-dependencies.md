@@ -8,14 +8,15 @@ needs the owner's approval and a new entry here.
 ## Rules
 
 - **Exact versions.** `web/package.json` has no `^` or `~`; `web/.npmrc` sets
-  `save-exact=true`. `web/package-lock.json` is committed. Sentinel will install with
-  `npm ci` once its web job exists (#243); until then `npm ci` is run by hand.
+  `save-exact=true`. `web/package-lock.json` is committed. Sentinel's `web` job installs with
+  `npm ci` (#243).
 - **At least two weeks old.** Resolved with `npm install --before=<date>` (here
   2026-11-14), so every direct and transitive version was already published on that
   date. Newer releases wait for a reviewed update.
 - **No install scripts.** `web/.npmrc` sets `ignore-scripts=true`. The only package in
   the lock with an install script is `fsevents` (macOS only, optional).
-- **Audit.** `npm audit --audit-level=high` must pass (it does: exit 0). It reports 7
+- **Audit.** `npm audit --audit-level=high` must pass; Sentinel's `web` job runs it on
+  every pull request (it passes today: exit 0). It reports 7
   moderate findings, all one advisory (GHSA-g3hv-75wg-m249, a denial of service in
   `minimatch` glob handling) in the lint chain `typescript-eslint` →
   `@typescript-eslint/typescript-estree`. It affects the linter on our own config, not
@@ -24,6 +25,10 @@ needs the owner's approval and a new entry here.
 - **No CDN, no remote font.** Fonts come from `@fontsource/*` and are bundled into
   `web/dist/` by the build; `dist/` has no external `url()` or `@import`, and
   `index.html` has no external link or script.
+- **Licences.** Sentinel runs `scripts/web_licences.py` on the lockfile. Permissive
+  licences pass; OFL-1.1, MPL-2.0 and CC-BY-4.0 pass only for the packages named in
+  the script (the fonts, `lightningcss`, `caniuse-lite`); anything else, or no licence,
+  fails the pull request until the owner reviews it and this file says why.
 - **Registry only.** Every package in the lock resolves to `registry.npmjs.org` with an
   integrity hash (the only exceptions are WASM helpers bundled inside a package).
 
@@ -86,9 +91,10 @@ Each: version, published, licence, last release of the package, what it is for.
 2. `npm install --before=<date> --save-exact <package>` (or the whole set), in `web/`.
 3. Read the changelog, run `npm run typecheck && npm run lint && npm test && npm run build`
    and `npm audit --audit-level=high`.
-4. Update this file and open a pull request. Dependabot for npm (with a
-   two-week cooldown, #282) and the Sentinel web job (#243) need `.github/`
-   changes and are not in place yet.
+4. Update this file and open a pull request. Dependabot proposes npm updates weekly
+   with a 14-day cooldown (#282), and Sentinel's `web` job checks each one (#243).
+   Dependabot's PR may bump `typescript` to a major version only after
+   `typescript-eslint` supports it (the `ignore` rule in `.github/dependabot.yml`).
 
 ## Checklist answers (docs/03 §8), for the set as a whole
 

@@ -642,7 +642,9 @@ Memory events never carry `include_sensitive` (a CHECK).
 
 **Sentinel v1** is the deterministic checks in GitHub Actions: tests,
 lint, type checks and the secret scan (`sentinel.yml`, jobs `checks`
-and `secrets`), plus the dependency audit described in §10.2. CodeQL
+and `secrets`), the web UI's ESLint, `tsc`, Vitest, build, `npm audit`
+and licence check (job `web`, #243; it runs only when the web app exists), plus
+the dependency audit described in §10.2. CodeQL
 code scanning also runs on pull requests (GitHub default setup), but it
 is not a required check. **AI review is not part of Sentinel.** Today it
 is manual and advisory: the `security-reviewer` subagent and
@@ -781,12 +783,17 @@ SHA and the comment together. `tests/test_workflow_pins.py` fails on any
 tag, branch or short-SHA reference.
 
 **The web UI's npm tree** (`web/package-lock.json`, reviewed in
-`docs/web-dependencies.md`, #240) is an accepted gap for now: it is covered
-by Dependabot alerts (a repository setting) and a manual
-`npm audit --audit-level=high`, but there is no Sentinel audit job yet (#243)
-and no Dependabot version-update entry for npm (#282). Versions are pinned
-exactly, at least two weeks old, and install scripts are off
-(`web/.npmrc`).
+`docs/web-dependencies.md`, #240). Versions are pinned exactly, at least two
+weeks old, and install scripts are off (`web/.npmrc`). Sentinel's `web` job
+(#243) installs with `npm ci --ignore-scripts` and fails the job on an ESLint,
+`tsc`, Vitest or build error, on `npm audit --audit-level=high`, and on any
+package whose licence is not on the allowed list (`scripts/web_licences.py`).
+It has no "skip if the web app is missing" gate. It is not a required check of the
+`checks` ruleset yet, so it blocks `safemerge` (which waits for every check) but
+not GitHub's own merge button; adding it there is the owner's setting.
+Dependabot's `npm` entry (#282) proposes updates weekly, grouped, with a
+14-day cooldown (security updates are not delayed). Moderate audit findings
+do not fail the job; they are listed in `docs/web-dependencies.md`.
 
 **Known-vulnerability scan in Sentinel (#61).** On every push and PR, the
 `checks` job exports every locked package from `uv.lock` (runtime and dev)
