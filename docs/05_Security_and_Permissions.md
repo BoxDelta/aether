@@ -706,7 +706,7 @@ them and the owner checks:
     (`safemerge <PR> <hash>`, the normal practice), it refuses to merge
     unless the PR head matches it. It merges with `--admin` only when
     the PR author is `BoxDelta` (then the reviewed hash is required and
-    Sentinel's `checks` and `secrets` must both have succeeded); for any other author (the dispatcher's
+    Sentinel's `checks`, `secrets` and `web` jobs must all have succeeded); for any other author (the dispatcher's
     `boxdelta-dispatch`) it refuses unless the owner's latest review is
     an approval of that exact head commit (ADR-041, #214). The
     live function stays in the owner's fish config. A backup and

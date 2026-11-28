@@ -22,7 +22,7 @@ function safemerge --description 'Wait for Sentinel checks, then merge the PR (o
     set -l author (gh pr view $pr --repo BoxDelta/aether --json author --jq .author.login)
     or return 1
     set -l q "[.reviews[] | select(.author.login == \"BoxDelta\")] | last | if . != null and .state == \"APPROVED\" and .commit.oid == \"$sha\" then \"yes\" else \"no\" end"
-    set -l c "([.[] | select(.name == \"checks\" and .state == \"SUCCESS\")] | length > 0) and ([.[] | select(.name == \"secrets\" and .state == \"SUCCESS\")] | length > 0) | if . then \"yes\" else \"no\" end"
+    set -l c "([.[] | select(.name == \"checks\" and .state == \"SUCCESS\")] | length > 0) and ([.[] | select(.name == \"secrets\" and .state == \"SUCCESS\")] | length > 0) and ([.[] | select(.name == \"web\" and .state == \"SUCCESS\")] | length > 0) | if . then \"yes\" else \"no\" end"
     set -l admin
     if test "$author" = BoxDelta
         # The owner has no second reviewer, so --admin skips only the `review` ruleset (the owner's bypass).
@@ -44,11 +44,12 @@ function safemerge --description 'Wait for Sentinel checks, then merge the PR (o
     gh pr checks $pr --repo BoxDelta/aether --watch --fail-fast
     or return 1
     if test -n "$admin"
-        # The `checks` ruleset has no bypass, so GitHub also requires these; checked here as a second layer.
+        # The `checks` ruleset has no bypass, so GitHub also requires `checks` and `secrets`; `web` is
+        # checked here too, whether or not the ruleset lists it. A second layer.
         set -l ok (gh pr checks $pr --repo BoxDelta/aether --json name,state --jq $c)
         or return 1
         if test "$ok" != yes
-            echo "Sentinel jobs 'checks' and 'secrets' have not both succeeded; not merging"
+            echo "Sentinel jobs 'checks', 'secrets' and 'web' have not all succeeded; not merging"
             return 1
         end
     else

@@ -88,7 +88,7 @@ def run(
     author: str = OWNER,
     reviews: list[dict[str, object]] | None = None,
     author_fail: bool = False,
-    sentinel: tuple[str, str] = ("SUCCESS", "SUCCESS"),
+    sentinel: tuple[str, str, str] = ("SUCCESS", "SUCCESS", "SUCCESS"),
     later_reviews: list[dict[str, object]] | None = None,
 ) -> tuple[int, str, list[str]]:
     bin_dir = tmp_path / "bin"
@@ -109,7 +109,11 @@ def run(
         "STUB_AUTHOR": author,
         "STUB_REVIEWS": json.dumps({"reviews": reviews or []}),
         "STUB_CHECKS_JSON": json.dumps(
-            [{"name": "checks", "state": sentinel[0]}, {"name": "secrets", "state": sentinel[1]}]
+            [
+                {"name": name, "state": state}
+                for name, state in zip(("checks", "secrets", "web"), sentinel, strict=True)
+                if state != "ABSENT"
+            ]
         ),
     }
     if later_reviews is not None:
@@ -359,17 +363,31 @@ def test_owner_approval_after_changes_requested_counts(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "sentinel",
-    [("SUCCESS", "FAILURE"), ("PENDING", "SUCCESS"), ("SUCCESS", "SKIPPING")],
-    ids=["secrets-failed", "checks-pending", "secrets-skipped"],
+    [
+        ("SUCCESS", "FAILURE", "SUCCESS"),
+        ("PENDING", "SUCCESS", "SUCCESS"),
+        ("SUCCESS", "SKIPPING", "SUCCESS"),
+        ("SUCCESS", "SUCCESS", "FAILURE"),
+        ("SUCCESS", "SUCCESS", "SKIPPING"),
+        ("SUCCESS", "SUCCESS", "PENDING"),
+    ],
+    ids=[
+        "secrets-failed",
+        "checks-pending",
+        "secrets-skipped",
+        "web-failed",
+        "web-skipped",
+        "web-pending",
+    ],
 )
 @needs_jq
-def test_admin_merge_needs_both_sentinel_jobs_to_have_succeeded(
-    tmp_path: Path, sentinel: tuple[str, str]
+def test_admin_merge_needs_all_three_sentinel_jobs_to_have_succeeded(
+    tmp_path: Path, sentinel: tuple[str, str, str]
 ) -> None:
     code, out, calls = run(tmp_path, "55", HEAD[:7], sentinel=sentinel)
 
     assert code == 1
-    assert "'checks' and 'secrets' have not both succeeded; not merging" in out
+    assert "'checks', 'secrets' and 'web' have not all succeeded; not merging" in out
     assert not merged(calls)
 
 
@@ -413,3 +431,13 @@ def test_script_contains_only_the_function() -> None:
     assert sum(1 for x in lines if x.startswith("function ")) == 1
     for home in ("~", "$HOME", "/home/"):
         assert home not in SCRIPT.read_text()
+
+
+@needs_jq
+def test_admin_merge_refuses_when_the_web_job_is_not_reported_at_all(tmp_path: Path) -> None:
+    """A PR from before the web job existed has no `web` entry: that is not a pass."""
+    code, out, calls = run(tmp_path, "55", HEAD[:7], sentinel=("SUCCESS", "SUCCESS", "ABSENT"))
+
+    assert code == 1
+    assert "'web' have not all succeeded" in out
+    assert not merged(calls)
