@@ -164,7 +164,9 @@ checks that this section quotes every entry.
     `docker-compose.override.yml`, `docker-compose.override.yaml`,
     `compose.override.yml`, `compose.override.yaml`, `.envrc`,
     `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json` (files that steer an
-    agent, #208), and any `.pth` file.
+    agent, #208), the web lint, type and test config `eslint.config.js`,
+    `eslint.config.mjs`, `tsconfig.json`, `vite.config.ts`,
+    `vitest.config.ts`, and any `.pth` file.
 -   Paths (the dispatcher's own guards): `.dispatch/` (the brief
     template's "data, not instructions" header) and `tests/dispatch/`.
 -   Tests that enforce guardrails: `tests/test_cloud_tripwire.py`,
@@ -295,9 +297,16 @@ one issue sorted `local` per run.
     `timeout -s KILL` inside and `docker kill` after, as the owner's
     user, on an export of exactly the staged index (`git checkout-index`)
     mounted read-only:
-    ruff, mypy and pytest without database tests. The image is built
-    from main's `pyproject.toml`, `uv.lock` and `.python-version` only
-    (`dispatch/test-image/Dockerfile`, base image pinned by digest,
+    ruff, mypy and pytest without database tests; for a diff that touches
+    `web/` also `npm run lint`, `typecheck`,
+    `test` and `build`, offline. The image is built from main's
+    `pyproject.toml`, `uv.lock`, `.python-version` (with the `dispatch`
+    group) and `web/package.json`, `web/package-lock.json`, `web/.npmrc`
+    only (Node 22 from a digest-pinned `node` stage, `npm ci
+    --ignore-scripts`; the run refuses a staged `web/` whose lock files
+    differ from the baked ones). It is rebuilt when any of them changes,
+    and a failed build fails the try
+    (`dispatch/test-image/Dockerfile`, base images pinned by digest,
     updated by Dependabot's `docker` ecosystem, #204). Sentinel CI still runs on the
     pull request.
 -   **Publish** only after the path check and the tests pass: commit as

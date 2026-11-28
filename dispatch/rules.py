@@ -121,6 +121,11 @@ GUARDED_NAMES: tuple[str, ...] = (
     "CLAUDE.md",
     "CLAUDE.local.md",
     ".mcp.json",
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "tsconfig.json",
+    "vite.config.ts",
+    "vitest.config.ts",
 )
 GUARDED_SUFFIXES: tuple[str, ...] = (".pth",)
 # Auth code anywhere: a path part (folder or file name) containing one of these.
