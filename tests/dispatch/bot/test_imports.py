@@ -16,6 +16,8 @@ import dispatch.bot
 ROOT = Path(dispatch.__file__).parent
 BOT = Path(dispatch.bot.__file__).parent
 ALLOWED_THIRD_PARTY = {"httpx", "cryptography"}
+# The one module that may import the Discord library (ADR-042 decision 12: a thin layer).
+DISCORD_LAYER = "discord_app.py"
 STDLIB = set(sys.stdlib_module_names)
 
 
@@ -72,7 +74,8 @@ def test_everything_reachable_imports_only_what_is_allowed() -> None:
     for path in sorted(closure()):
         for name in imports_of(path):
             top = name.split(".")[0]
-            ok = top in STDLIB or top in ALLOWED_THIRD_PARTY or top == "dispatch"
+            discord_ok = top == "discord" and path.name == DISCORD_LAYER and path.parent == BOT
+            ok = top in STDLIB or top in ALLOWED_THIRD_PARTY or top == "dispatch" or discord_ok
             assert ok, f"{path.relative_to(ROOT.parent)} imports {name}"
 
 
@@ -97,12 +100,20 @@ def test_no_environment_and_no_dispatcher_settings_anywhere_in_the_closure() -> 
                 raise AssertionError(f"{path.name} imports environ")
 
 
-def test_importing_the_bot_loads_no_discord_library() -> None:
+def test_only_the_discord_layer_imports_discord() -> None:
+    for path in closure():
+        imports_discord = any(n.split(".")[0] == "discord" for n in imports_of(path))
+        assert imports_discord == (path == BOT / DISCORD_LAYER), path.name
+
+
+def test_everything_but_the_discord_layer_loads_without_discord() -> None:
+    """Fresh interpreter: the core, the service and the command module never pull in `discord`."""
     code = (
         "import sys\n"
         "sys.path.insert(0, sys.argv[1])\n"
         "import dispatch.bot.core, dispatch.bot.config, dispatch.bot.github\n"
-        "import dispatch.bot.log, dispatch.bot.state\n"
+        "import dispatch.bot.log, dispatch.bot.state, dispatch.bot.command\n"
+        "import dispatch.bot.service\n"
         "assert 'discord' not in sys.modules\n"
         "print('ok')\n"
     )

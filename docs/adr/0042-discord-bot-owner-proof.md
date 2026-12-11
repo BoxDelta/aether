@@ -30,7 +30,8 @@ trusted issues with the owner's admin `gh` credentials (ADR-041 Limits).
 
 ## Decision
 
-1.  **A separate process, outbound only.** The bot is `python -m dispatch bot`.
+1.  **A separate process, outbound only.** The bot is `python -m dispatch.bot` (its own
+    entry point, so the process loads none of the dispatcher's other modules; PR 4b).
     It uses `discord.py` over Discord's gateway (one outbound websocket) and
     HTTPS calls to `discord.com` and `api.github.com`. **It opens no
     listening port**: no HTTP interactions endpoint, no webhook receiver, no
@@ -320,116 +321,23 @@ trusted issues with the owner's admin `gh` credentials (ADR-041 Limits).
 -   `/work-on` is a rule a session follows. The signature stops forgery, not
     a session that skips the check.
 
-## Appendix: runbook (the owner runs this with sudo; fish)
+## Appendix: runbook
 
-Run it from a clean login: best from a text console (Ctrl+Alt+F3), or at
-least from `/usr/bin/fish --no-config`. Your normal shell and login
-environment (fish configuration, `PATH`, `~/.config/environment.d/`) are
-where something running as you could hide a fake `sudo` or `fish`, or an
-`LD_PRELOAD`. Call `/usr/bin/sudo` with absolute paths for every tool run
-under sudo, because `sudo` must not run a file your user can write. The
-commands below do that.
+The runbook, with every step the owner does by hand in order (the Discord application and
+its invite, the second `boxdelta-dispatch` token, where to find the IDs, the sudo steps from
+a text console, the live test, updating and revoking), is
+[`docs/runbooks/discord-bot.md`](../runbooks/discord-bot.md). The unit file is
+`scripts/systemd/system/aether-bot.service`; `tests/test_aether_bot_unit.py` checks that it
+has the hardening listed in decision 2 and below: `NoNewPrivileges`, `ProtectSystem=strict`,
+`ProtectHome`, `ProtectProc=invisible`, `ProcSubset=pid`, `PrivateTmp`, `PrivateDevices`,
+`ProtectKernel*`, `RestrictNamespaces`, `RestrictSUIDSGID`, `LockPersonality`, `UMask=0077`,
+an empty `CapabilityBoundingSet`, `RestrictAddressFamilies=AF_INET AF_INET6`, a system-call
+filter, write access only to `/var/lib/aether-bot`, `IPAddressDeny` for loopback, link-local,
+multicast and the private ranges (including Docker's bridge networks, the LAN and Tailscale),
+and `IPAddressAllow` for the DNS resolver only. That keeps a compromised dependency away from
+LiteLLM, Postgres, n8n and the other local services; it can still reach the public internet,
+which it needs for Discord and GitHub, so every local service must listen on `127.0.0.1` only.
 
-The commands in part 1 can be run before the bot exists. Part 2 is fixed in
-the pull request that adds the bot, which also adds the unit file.
-
-**Part 1: user, directories, key.**
-
-```fish
-/usr/bin/sudo /usr/bin/useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/bin/nologin aether-bot
-/usr/bin/sudo /usr/bin/install -d -o aether-bot -g aether-bot -m 700 /etc/aether-bot /var/lib/aether-bot
-/usr/bin/sudo /usr/bin/install -d -o root -g root -m 755 /etc/aether-dispatch
-/usr/bin/sudo -u aether-bot /usr/bin/sh -c 'umask 077; /usr/bin/openssl genpkey -algorithm ed25519 -out /etc/aether-bot/proof.key'
-/usr/bin/sudo -u aether-bot /usr/bin/openssl pkey -in /etc/aether-bot/proof.key -pubout | /usr/bin/sudo /usr/bin/tee /etc/aether-dispatch/proof.pub >/dev/null
-/usr/bin/sudo /usr/bin/chown root:root /etc/aether-dispatch/proof.pub
-/usr/bin/sudo /usr/bin/chmod 644 /etc/aether-dispatch/proof.pub
-printf '%s\n' YOUR_NUMERIC_DISCORD_ID | /usr/bin/sudo /usr/bin/tee /etc/aether-dispatch/owner_id >/dev/null
-/usr/bin/sudo /usr/bin/chown root:root /etc/aether-dispatch/owner_id
-/usr/bin/sudo /usr/bin/chmod 644 /etc/aether-dispatch/owner_id
-/usr/bin/sudo /usr/bin/install -o aether-bot -g aether-bot -m 600 /dev/null /etc/aether-bot/bot.env
-printf 'BOT_OWNER_DISCORD_ID=%s\nBOT_GUILD_ID=%s\nBOT_CHANNEL_ID=%s\n' YOUR_ID SERVER_ID CHANNEL_ID | /usr/bin/sudo -u aether-bot /usr/bin/tee -a /etc/aether-bot/bot.env >/dev/null
-read -s -P 'Discord bot token: ' tok; and printf 'DISCORD_BOT_TOKEN=%s\n' $tok | /usr/bin/sudo -u aether-bot /usr/bin/tee -a /etc/aether-bot/bot.env >/dev/null; set -e tok
-read -s -P 'second boxdelta-dispatch token (public_repo, 90 days): ' tok; and printf 'BOT_GITHUB_TOKEN=%s\n' $tok | /usr/bin/sudo -u aether-bot /usr/bin/tee -a /etc/aether-bot/bot.env >/dev/null; set -e tok
-```
-
-The variable names are fixed in the bot pull request. Replace the capitals
-with the real numbers. The Discord bot is created in the Discord developer
-portal with "Public Bot" off and no privileged intents.
-
-**Part 1 checks** (each must behave as noted):
-
-```fish
-/usr/bin/cat /etc/aether-bot/proof.key            # Permission denied
-/usr/bin/cat /etc/aether-bot/bot.env              # Permission denied
-/usr/bin/sudo -u aether-bot /usr/bin/cat ~/.config/aether-dispatch/dispatch.env   # Permission denied
-/usr/bin/sudo -k; /usr/bin/sudo -n /usr/bin/true; echo $status   # non-zero: sudo asks for a password
-/usr/bin/sudo -l | /usr/bin/grep -i nopasswd      # no output
-id -nG | string match -q '*docker*'; and echo "owner is root-equivalent via Docker (see Limits)"
-/usr/bin/ls -l /etc/aether-dispatch               # both files root:root, -rw-r--r--
-```
-
-**Part 2: deploy the code and the unit** (after the bot pull request is
-merged; the exact commands and the unit file come with it).
-
-```fish
-/usr/bin/sudo /usr/bin/install -d -o root -g root -m 755 /opt/aether-bot
-/usr/bin/sudo /usr/bin/git clone https://github.com/BoxDelta/aether.git /opt/aether-bot/repo
-/usr/bin/sudo /usr/bin/env UV_PROJECT_ENVIRONMENT=/opt/aether-bot/venv UV_PYTHON_INSTALL_DIR=/opt/aether-bot/python /usr/bin/uv sync --locked --no-build --no-dev --group dispatch --group dispatch-bot --project /opt/aether-bot/repo
-/usr/bin/sudo /usr/bin/install -o root -g root -m 644 /opt/aether-bot/repo/scripts/systemd/system/aether-bot.service /etc/systemd/system/aether-bot.service
-/usr/bin/sudo /usr/bin/systemctl daemon-reload
-/usr/bin/sudo /usr/bin/systemctl enable --now aether-bot.service
-```
-
-`uv` is the pacman copy at `/usr/bin/uv` (root-owned). The `--no-build` flag
-installs wheels only, so no package build runs as root, and
-`UV_PYTHON_INSTALL_DIR` keeps the interpreter where `aether-bot` can run it.
-
-The unit runs as `aether-bot` with `NoNewPrivileges`, `ProtectSystem=strict`,
-`ProtectHome=true`, `ProtectProc=invisible`, `ProcSubset=pid`, `PrivateTmp`,
-`PrivateDevices`, `ProtectKernel*`, `RestrictNamespaces`, `RestrictSUIDSGID`,
-`LockPersonality`, `UMask=0077`, an empty `CapabilityBoundingSet`,
-`RestrictAddressFamilies=AF_INET AF_INET6`, a system-call filter, and write
-access only to `/var/lib/aether-bot`. For the network it uses
-`IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12
-192.168.0.0/16 100.64.0.0/10 fc00::/7` with `IPAddressAllow=` for only the
-DNS resolver. That keeps a compromised dependency away from the loopback
-services (LiteLLM, Postgres, n8n), Docker's bridge networks, the LAN and
-Tailscale; it can still reach the public internet, which it needs for Discord
-and GitHub, and that includes this PC's own public addresses. So every
-local service must listen on `127.0.0.1` only (docker-compose publishes with
-`127.0.0.1:`). Check before starting the bot:
-`/usr/bin/ss -ltn | /usr/bin/grep -E '(0\.0\.0\.0|\[::\]|\*):'` should list
-nothing you did not intend to expose; fix any hit first.
-
-**Updating the bot.** Everything merged to `main` reaches the process that
-holds the key, so read the whole diff of the bot's code, dependencies and
-unit before deploying (a Dependabot bump of `discord.py` or `aiohttp` counts):
-
-```fish
-/usr/bin/sudo /usr/bin/git -C /opt/aether-bot/repo fetch origin main
-/usr/bin/sudo /usr/bin/git -C /opt/aether-bot/repo log --oneline HEAD..origin/main
-/usr/bin/sudo /usr/bin/git -C /opt/aether-bot/repo diff --stat HEAD origin/main
-/usr/bin/sudo /usr/bin/git -C /opt/aether-bot/repo diff HEAD origin/main -- dispatch scripts/systemd pyproject.toml .python-version uv.lock
-/usr/bin/sudo /usr/bin/git -C /opt/aether-bot/repo merge --ff-only origin/main
-/usr/bin/sudo /usr/bin/env UV_PROJECT_ENVIRONMENT=/opt/aether-bot/venv UV_PYTHON_INSTALL_DIR=/opt/aether-bot/python /usr/bin/uv sync --locked --no-build --no-dev --group dispatch --group dispatch-bot --project /opt/aether-bot/repo
-/usr/bin/sudo /usr/bin/install -o root -g root -m 644 /opt/aether-bot/repo/scripts/systemd/system/aether-bot.service /etc/systemd/system/aether-bot.service
-/usr/bin/sudo /usr/bin/systemctl daemon-reload
-/usr/bin/sudo /usr/bin/systemctl restart aether-bot.service
-```
-
-The diff includes `uv.lock` in full, so a bumped transitive package
-(`aiohttp`, `yarl`, `multidict`, ...) shows as a changed version line. The
-bot imports nothing outside `dispatch/` (decision 11), so the diff is all the
-first-party code in the key process plus the exact library versions it will
-run.
-
-**Checks after starting:** `/usr/bin/ss -ltnp` shows nothing for `aether-bot`;
-`systemd-analyze security aether-bot.service` shows the hardening; a `/task`
-from another Discord user is ignored.
-
-**Revoking.** Delete the bot's GitHub token in `boxdelta-dispatch`'s
-settings, or reset the Discord bot token in the developer portal; each is
-independent. To stop signing at once,
-`/usr/bin/sudo /usr/bin/systemctl disable --now aether-bot.service`. To
-invalidate every earlier signature, replace `/etc/aether-dispatch/proof.pub`
-with a new public key.
+The bot's virtual environment holds only the `dispatch` and `dispatch-bot` groups
+(`uv sync --only-group dispatch --only-group dispatch-bot`): `discord.py`, `httpx`,
+`cryptography` and their dependencies, with none of Core's packages.

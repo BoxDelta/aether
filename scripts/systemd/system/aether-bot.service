@@ -1,0 +1,62 @@
+# The Discord bot (ADR-042, step 4d). A SYSTEM unit, not a user unit: it runs as its own Linux
+# user, `aether-bot`, so nothing running as the owner can read its signing key or Discord token.
+# Installed by the owner with sudo (docs/runbooks/discord-bot.md); never from a user session.
+#
+# Code and libraries live under /opt/aether-bot, owned by root. The bot's files are in
+# /etc/aether-bot (owned by aether-bot, mode 600) and its state in /var/lib/aether-bot.
+[Unit]
+Description=AETHER Discord bot (task requests, signed issues)
+Documentation=https://github.com/BoxDelta/aether/blob/main/docs/adr/0042-discord-bot-owner-proof.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aether-bot
+Group=aether-bot
+WorkingDirectory=/opt/aether-bot/repo
+# Its own entry point: it loads only dispatch/bot and dispatch/proof.py (not the dispatcher).
+ExecStart=/opt/aether-bot/venv/bin/python -m dispatch.bot
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=15
+StateDirectory=aether-bot
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=300M
+TasksMax=64
+
+# What it can touch: nothing but its own state folder, and the network.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RestrictAddressFamilies=AF_INET AF_INET6
+# The public internet only (Discord and GitHub). It cannot reach loopback services (LiteLLM,
+# Postgres, n8n), Docker's bridge networks, the LAN or Tailscale. The DNS resolver is allowed:
+# 127.0.0.53 is systemd-resolved's stub; change it with `systemctl edit` if yours is elsewhere
+# (the runbook says how to check).
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=127.0.0.53
+
+[Install]
+WantedBy=multi-user.target

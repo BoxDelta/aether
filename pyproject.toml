@@ -33,6 +33,12 @@ dev = [
 dispatch = [
     "cryptography==50.0.2",
 ]
+# The bot is deployed with only these two groups (no Core dependencies): httpx is listed here
+# because the bot uses it and the project dependencies are not installed there.
+dispatch-bot = [
+    "discord-py==2.7.1",
+    "httpx==0.28.1",
+]
 
 [tool.uv]
 # Application, not a library: no build step; tests import from the repo root.
@@ -94,6 +100,12 @@ exclude = [
     '^(build|dist)/',
 ]
 plugins = ["pydantic.mypy"]  # ADR-019
+
+# discord.py is in the `dispatch-bot` dependency group, which Sentinel does not install (the
+# bot's Discord layer is the only code that imports it, and its tests skip without it).
+[[tool.mypy.overrides]]
+module = ["discord", "discord.*"]
+ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true
