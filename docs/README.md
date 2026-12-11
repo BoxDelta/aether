@@ -51,6 +51,10 @@ host environment is Arch / GNOME, with Android access planned.
   `08_Phase_3_Build_Order.md`                    Phase 3 build order, Sentinel
                                                  track and UI design plan
 
+  `SETUP.md`                                     Full setup: checks, merge gate,
+                                                 Core, local models, Postgres,
+                                                 backups
+
   `CODE_TOUR.md`                                 One-page tour of the code for a
                                                  new developer
 
